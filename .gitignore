@@ -20,6 +20,9 @@ backend/serviceAccountKey.json
 **/.env
 **/.env.*
 
+.env
+.env.*
+
 # =========================
 # IDE
 # =========================

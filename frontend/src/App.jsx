@@ -1,0 +1,24 @@
+// Code from: App.jsx
+// Where to update: Replace the entire contents of src/App.jsx
+
+import React from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import UserDashboard from './pages/UserDashboardPage';
+import OwnerDashboard from './pages/OwnerDashboardPage';
+
+export default function App() {
+  return (
+    <Router>
+      <Routes>
+        {/* Passenger view scales natively at the root path */}
+        <Route path="/" element={<UserDashboard />} />
+        
+        {/* Clean, completely independent dashboard page path for the bus operators */}
+        <Route path="/owner" element={<OwnerDashboard />} />
+        
+        {/* Catch-all fallback redirect to prevent broken pages */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Router>
+  );
+}

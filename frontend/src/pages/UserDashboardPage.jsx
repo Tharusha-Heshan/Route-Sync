@@ -26,7 +26,7 @@ export default function UserDashboard() {
 
   // Connect to live WebSocket stream
   const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const { buses, status: wsStatus } = useWebSocket(`${wsProtocol}//${window.location.host}/ws/bus-tracker`);
+  const { buses, status: wsStatus } = useWebSocket();
 
   // Fetch routes from backend
   const fetchRoutes = useCallback(() => {

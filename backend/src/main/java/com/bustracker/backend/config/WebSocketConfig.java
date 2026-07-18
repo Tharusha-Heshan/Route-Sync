@@ -19,6 +19,7 @@ public class WebSocketConfig implements WebSocketConfigurer {
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(busWebSocketHandler, "/ws/bus-tracker")
-                .setAllowedOrigins("*");
+                .setAllowedOrigins("*")
+                .setAllowedOriginPatterns("*");
     }
 }

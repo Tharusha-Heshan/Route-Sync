@@ -1,82 +1,100 @@
 import { useEffect, useRef, useState } from 'react';
 
-export function useWebSocket() {
+export function useWebSocket(authToken = null) {
   const [buses, setBuses] = useState([]);
   const [status, setStatus] = useState('CONNECTING');
   const wsRef = useRef(null);
   const reconnectTimeoutRef = useRef(null);
+  const reconnectAttemptRef = useRef(0);
+  const tokenRef = useRef(authToken);
+
+  // Update token ref when it changes
+  useEffect(() => {
+    tokenRef.current = authToken;
+  }, [authToken]);
 
   useEffect(() => {
-    console.log("🛠️ [useWebSocket] Hook initialized!");
+    let isMounted = true;
 
     function connect() {
+      if (!isMounted) return;
       setStatus('CONNECTING');
-      
-      const targetUrl = 'ws://localhost:8080/ws/bus-tracker';
-      console.log("🚀 [useWebSocket] Attempting to connect EXACTLY to :", targetUrl);
 
-      const ws = new WebSocket(targetUrl);
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      // Use window.location.host so Vite proxy / ws works on localhost, ngrok, or production
+      let targetUrl = `${protocol}//${window.location.host}/ws/bus-tracker`;
 
-      ws.onopen = () => {
-        console.log("✅ [useWebSocket] Connection SUCCESSFUL to :", targetUrl);
-        setStatus('CONNECTED');
-      };
+      // Add auth token as query parameter if provided
+      if (tokenRef.current) {
+        targetUrl += `?token=${encodeURIComponent(tokenRef.current)}`;
+      }
 
-      ws.onmessage = (event) => {
-        console.log("📩 [useWebSocket] Message received :", event.data);
-        try {
-          const data = JSON.parse(event.data);
-          setBuses(data);
-        } catch (e) {
-          console.error('❌ [useWebSocket] Failed to parse message :', e);
-        }
-      };
+      try {
+        const ws = new WebSocket(targetUrl);
 
-      ws.onclose = (event) => {
-        // Only log closure warnings if it wasn't an intentional cleanup
-        if (wsRef.current === ws) {
-          console.warn(`⚠️ [useWebSocket] Connection CLOSED. Code: ${event.code}, Reason: ${event.reason}`);
+        ws.onopen = () => {
+          if (!isMounted) {
+            ws.close();
+            return;
+          }
+          setStatus('CONNECTED');
+          reconnectAttemptRef.current = 0; // Reset on successful connection
+        };
+
+        ws.onmessage = (event) => {
+          if (!isMounted) return;
+          try {
+            const data = JSON.parse(event.data);
+            setBuses(data);
+          } catch (e) {
+            console.error('Failed to parse WebSocket message:', e);
+          }
+        };
+
+        ws.onclose = (event) => {
+          if (!isMounted) return;
           setStatus('DISCONNECTED');
+          // Exponential backoff: 3s, 6s, 12s, max 30s
+          const delay = Math.min(3000 * Math.pow(2, reconnectAttemptRef.current), 30000);
+          reconnectAttemptRef.current += 1;
           reconnectTimeoutRef.current = setTimeout(() => {
-            console.log("🔄 [useWebSocket] Attempting to reconnect...");
-            connect();
-          }, 3000);
-        }
-      };
+            if (isMounted) connect();
+          }, delay);
+        };
 
-      ws.onerror = (err) => {
-        console.error('❌ [useWebSocket] WebSocket Error object :', err);
-        // Let onclose handle the reconnection logic
-      };
+        ws.onerror = () => {
+          // Handled gracefully in onclose
+        };
 
-      wsRef.current = ws;
+        wsRef.current = ws;
+      } catch (err) {
+        console.warn('WebSocket connection error:', err);
+        setStatus('DISCONNECTED');
+      }
     }
 
     connect();
 
     return () => {
-      console.log("🧹 [useWebSocket] Cleaning up connection...");
-      
+      isMounted = false;
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
       }
-
       if (wsRef.current) {
-        const temporaryWs = wsRef.current;
-        wsRef.current = null; // Clear reference first to prevent close listener loops
-        
-        // FIX: Check readyState to prevent "closed before established" error
-        if (temporaryWs.readyState === WebSocket.CONNECTING) {
-          // If still connecting, wait for it to open before closing
-          temporaryWs.onopen = () => {
-            temporaryWs.close();
+        const socket = wsRef.current;
+        wsRef.current = null;
+        if (socket.readyState === WebSocket.OPEN) {
+          socket.close();
+        } else if (socket.readyState === WebSocket.CONNECTING) {
+          socket.onopen = () => {
+            try { socket.close(); } catch (e) {}
           };
-        } else if (temporaryWs.readyState === WebSocket.OPEN) {
-          temporaryWs.close();
+          socket.onerror = () => {};
+          socket.onclose = () => {};
         }
       }
     };
-  }, []); // Empty dependency array keeps the connection alive across parent re-renders
+  }, []);
 
   return { buses, status };
 }

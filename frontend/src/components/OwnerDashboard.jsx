@@ -3,6 +3,7 @@ import { Bus, MapPin, Radio, EyeOff, Trash2, ShieldAlert, RefreshCw, Navigation,
 import { auth } from '../lib/firebase';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import FirebaseAuth from './FirebaseAuth';
+import { loadGoogleMaps } from '../lib/loadGoogleMaps';
 
 function CityAutocomplete({ label, value, onChange, placeholder, exclude }) {
   const [inputVal, setInputVal] = useState(value);
@@ -24,14 +25,42 @@ function CityAutocomplete({ label, value, onChange, placeholder, exclude }) {
 
     setLoading(true);
     const delayDebounce = setTimeout(() => {
+      // 1. Fetch from Backend Cities Search API
       fetch(`/api/buses/cities?query=${encodeURIComponent(inputVal)}`)
         .then((res) => res.json())
         .then((data) => {
-          const filtered = data
+          const apiResults = (Array.isArray(data) ? data : [])
             .map(item => typeof item === 'object' ? item.name : item)
             .filter(name => name !== exclude);
 
-          setSuggestions(filtered);
+          // 2. If Google Maps SDK is loaded, also use Google Places / Geocoder suggestions
+          if (window.google && window.google.maps) {
+            try {
+              const geocoder = new window.google.maps.Geocoder();
+              geocoder.geocode(
+                { address: inputVal + ', Sri Lanka', componentRestrictions: { country: 'LK' } },
+                (results, status) => {
+                  if (status === 'OK' && results) {
+                    const googleNames = results
+                      .map(r => r.formatted_address.split(',')[0].trim())
+                      .filter(name => name && name !== exclude);
+
+                    const combined = Array.from(new Set([...apiResults, ...googleNames]));
+                    setSuggestions(combined);
+                  } else {
+                    setSuggestions(apiResults);
+                  }
+                  setOpen(true);
+                  setLoading(false);
+                }
+              );
+              return;
+            } catch (e) {
+              console.warn('Google Geocoder search fallback:', e);
+            }
+          }
+
+          setSuggestions(apiResults);
           setOpen(true);
           setLoading(false);
         })
@@ -39,10 +68,10 @@ function CityAutocomplete({ label, value, onChange, placeholder, exclude }) {
           console.warn("Live search fetch failed:", err);
           setLoading(false);
         });
-    }, 400);
+    }, 350);
 
-  return () => clearTimeout(delayDebounce);
-}, [inputVal, value, exclude]);
+    return () => clearTimeout(delayDebounce);
+  }, [inputVal, value, exclude]);
 
   const handleInput = (e) => {
     const q = e.target.value;
@@ -178,7 +207,7 @@ function CityAutocomplete({ label, value, onChange, placeholder, exclude }) {
   );
 }
 
-export default function OwnerDashboard({ onRegistered, onDataDeleted }) {
+export default function OwnerDashboard({ onRegistered, onDataDeleted, onPathChange }) {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
 
@@ -212,6 +241,25 @@ export default function OwnerDashboard({ onRegistered, onDataDeleted }) {
   // Drag and Drop Refs for list reordering
   const dragItem = useRef();
   const dragOverItem = useRef();
+
+  // Load Google Maps SDK
+  useEffect(() => {
+    loadGoogleMaps().catch(err => console.warn('Google Maps load error:', err));
+  }, []);
+
+  // Notify parent of path changes for real-time map preview
+  useEffect(() => {
+    if (onPathChange) {
+      const stops = [originCity, ...middleCities, destinationCity].filter(Boolean);
+      onPathChange({
+        plateNumber,
+        routeNumber,
+        originCity,
+        destinationCity,
+        stops
+      });
+    }
+  }, [originCity, middleCities, destinationCity, plateNumber, routeNumber, onPathChange]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
@@ -551,6 +599,7 @@ export default function OwnerDashboard({ onRegistered, onDataDeleted }) {
             gap: 8
           }}>
             <Row label="Plate Number" value={registeredBus.plateNumber} />
+            <Row label="Route Number" value={registeredBus.routeNumber || '—'} valueColor="#f59e0b" />
             <Row label="Route" value={`${registeredBus.originCity || '-'} → ${registeredBus.destinationCity || '-'}`} valueColor="#3b82f6" />
             {currentPos && (
               <Row label="Current Position" value={`${currentPos.lat.toFixed(5)}, ${currentPos.lng.toFixed(5)}`} valueColor="#34d399" />
@@ -702,18 +751,8 @@ export default function OwnerDashboard({ onRegistered, onDataDeleted }) {
             label="Origin City"
             value={originCity}
             onChange={setOriginCity}
-            cities={cities}
-            placeholder="Type a city... (e.g. Colombo)"
+            placeholder="Type origin city... (e.g. Colombo)"
             exclude={destinationCity}
-          />
-
-          <CityAutocomplete
-            label="Destination City"
-            value={destinationCity}
-            onChange={setDestinationCity}
-            cities={cities}
-            placeholder="Type a city... (e.g. Kandy)"
-            exclude={originCity}
           />
 
           {/* Dynamic Draggable Middle Cities Section */}
@@ -773,6 +812,14 @@ export default function OwnerDashboard({ onRegistered, onDataDeleted }) {
               <div style={{ fontSize: '0.75rem', color: '#475569', textAlign: 'center' }}>No middle stops added yet.</div>
             )}
           </div>
+
+          <CityAutocomplete
+            label="Destination City"
+            value={destinationCity}
+            onChange={setDestinationCity}
+            placeholder="Type destination city... (e.g. Kandy)"
+            exclude={originCity}
+          />
 
           <button
             type="submit"

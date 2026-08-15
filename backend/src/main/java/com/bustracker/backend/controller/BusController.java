@@ -3,6 +3,7 @@ package com.bustracker.backend.controller;
 import com.bustracker.backend.model.Bus;
 import com.bustracker.backend.model.Owner;
 import com.bustracker.backend.model.Route;
+import com.bustracker.backend.model.RouteStop;
 import com.bustracker.backend.repository.BusRepository;
 import com.bustracker.backend.repository.OwnerRepository;
 import com.bustracker.backend.service.BusSimulationService;
@@ -67,13 +68,16 @@ public class BusController {
                 response.put("busId", bus.getId());
                 response.put("routeId", bus.getRouteId());
                 response.put("plateNumber", bus.getPlateNumber());
+                response.put("routeNumber", bus.getRouteNumber());
+                response.put("originCity", bus.getOriginCity());
+                response.put("destinationCity", bus.getDestinationCity());
                 response.put("active", bus.isActive());
-                if (route != null) {
-                    String[] cities = route.getName().split(" (to|→) ");
-                    if (cities.length == 2) {
-                        response.put("originCity", cities[0].trim());
-                        response.put("destinationCity", cities[1].trim());
-                    }
+                // Include middle stops
+                if (bus.getStops() != null && !bus.getStops().isEmpty()) {
+                    List<String> stopNames = bus.getStops().stream()
+                            .map(RouteStop::getCity)
+                            .toList();
+                    response.put("stops", stopNames);
                 }
                 return ResponseEntity.ok(response);
             } else {
@@ -113,6 +117,33 @@ public class BusController {
             String destinationCity = String.valueOf(payload.getOrDefault("destinationCity", ""));
             String routeNumber = payload.containsKey("routeNumber") ? String.valueOf(payload.get("routeNumber")) : "Unknown";
 
+            // Parse middle cities/stops from payload
+            List<RouteStop> stops = new ArrayList<>();
+            if (payload.containsKey("stops")) {
+                Object stopsObj = payload.get("stops");
+                if (stopsObj instanceof List) {
+                    List<?> stopsList = (List<?>) stopsObj;
+                    for (int i = 0; i < stopsList.size(); i++) {
+                        Object stopObj = stopsList.get(i);
+                        // Updated the cast to Map<String, Object> to fix the capture error
+                        String cityName = (stopObj instanceof Map)
+                                ? String.valueOf(((Map<String, Object>) stopObj).getOrDefault("name", stopObj))
+                                : String.valueOf(stopObj);
+
+                        if (!cityName.isEmpty()) {
+                            // Try to get coordinates for this city
+                            var coords = routeService.getCityCoordinates(cityName);
+                            stops.add(new RouteStop(
+                                    cityName,
+                                    coords != null ? coords.latitude() : 0,
+                                    coords != null ? coords.longitude() : 0,
+                                    i + 1 // orderIndex: origin is 0, middle stops start at 1
+                            ));
+                        }
+                    }
+                }
+            }
+
             String busId = "LIVE-" + UUID.randomUUID().toString().substring(0, 8);
             String routeId = "dynamic-" + UUID.randomUUID().toString().substring(0, 8);
 
@@ -130,6 +161,7 @@ public class BusController {
             bus.setDestinationCity(destinationCity);
             bus.setActive(true);
             bus.setOwner(owner);
+            bus.setStops(stops);
 
             var originCoords = routeService.getCityCoordinates(originCity);
             if (originCoords != null) {
@@ -138,7 +170,7 @@ public class BusController {
             }
 
             busRepository.save(bus);
-            simulationService.registerLiveBus(busId, plateNumber, routeId);
+            simulationService.registerLiveBus(busId, plateNumber, routeId, ownerUid);
 
             if (originCoords != null) {
                 simulationService.updateLiveBusLocation(busId, originCoords.latitude(), originCoords.longitude(), 0.0, 0.0);
@@ -148,8 +180,12 @@ public class BusController {
             response.put("busId", busId);
             response.put("routeId", routeId);
             response.put("plateNumber", plateNumber);
+            response.put("routeNumber", routeNumber);
             response.put("originCity", originCity);
             response.put("destinationCity", destinationCity);
+            if (!stops.isEmpty()) {
+                response.put("stops", stops.stream().map(RouteStop::getCity).toList());
+            }
             response.put("active", true);
             return ResponseEntity.ok(response);
 
@@ -191,7 +227,7 @@ public class BusController {
             if (!activeState) {
                 simulationService.removeBus(id);
             } else {
-                simulationService.registerLiveBus(id, bus.getPlateNumber(), bus.getRouteId());
+                simulationService.registerLiveBus(id, bus.getPlateNumber(), bus.getRouteId(), ownerUid);
                 simulationService.updateLiveBusLocation(id, bus.getLatitude(), bus.getLongitude(), 0.0, 0.0);
             }
 
@@ -204,7 +240,21 @@ public class BusController {
     @PostMapping("/{id}/location")
     public ResponseEntity<?> updateLocation(
             @PathVariable String id,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
             @RequestBody Map<String, Object> payload) {
+
+        // Verify authentication
+        if (authorizationHeader == null || !authorizationHeader.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Access Denied"));
+        }
+        String idToken = authorizationHeader.substring(7);
+        FirebaseToken decodedToken;
+        try {
+            decodedToken = FirebaseAuth.getInstance().verifyIdToken(idToken);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Authentication failed: " + e.getMessage()));
+        }
+        String ownerUid = decodedToken.getUid();
 
         Optional<Bus> busOptional = busRepository.findById(id);
         if (busOptional.isEmpty()) {
@@ -213,6 +263,12 @@ public class BusController {
         }
 
         Bus bus = busOptional.get();
+
+        // Verify ownership
+        if (!bus.getOwner().getFirebaseUid().equals(ownerUid)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Unauthorized access."));
+        }
+
         if (!bus.isActive()) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(Map.of("error", "Location sharing turned off for this bus."));
@@ -227,6 +283,8 @@ public class BusController {
 
         bus.setLatitude(lat);
         bus.setLongitude(lng);
+        bus.setSpeed(speed);
+        bus.setHeading(heading);
         busRepository.save(bus);
 
         return ResponseEntity.ok(Map.of("status", "ok"));
@@ -262,6 +320,12 @@ public class BusController {
 
                 routeService.removeRoute(databaseBus.getRouteId());
                 simulationService.removeBus(id);
+
+                // Unlink bidirectional relationship so Hibernate can safely delete the bus record
+                Owner busOwner = databaseBus.getOwner();
+                if (busOwner != null) {
+                    busOwner.setBus(null);
+                }
 
                 System.out.println("🔄 [Delete Request] Executing explicit delete and forced database flush...");
 

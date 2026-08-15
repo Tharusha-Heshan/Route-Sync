@@ -5,6 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import java.util.List;
 
@@ -69,5 +70,6 @@ public class Bus {
             unique = true,
             nullable = false
     )
+    @JsonIgnore
     private Owner owner;
 }

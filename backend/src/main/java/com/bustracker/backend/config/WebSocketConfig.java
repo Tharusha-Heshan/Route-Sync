@@ -11,15 +11,19 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 public class WebSocketConfig implements WebSocketConfigurer {
 
     private final BusWebSocketHandler busWebSocketHandler;
+    private final WebSocketAuthInterceptor authInterceptor;
 
-    public WebSocketConfig(BusWebSocketHandler busWebSocketHandler) {
+    public WebSocketConfig(BusWebSocketHandler busWebSocketHandler, WebSocketAuthInterceptor authInterceptor) {
         this.busWebSocketHandler = busWebSocketHandler;
+        this.authInterceptor = authInterceptor;
     }
 
+    // Update the registerWebSocketHandlers method in WebSocketConfig.java
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(busWebSocketHandler, "/ws/bus-tracker")
-                .setAllowedOrigins("*")
+                .addInterceptors(authInterceptor)
+                // Removed .setAllowedOrigins("*") to prevent startup crash
                 .setAllowedOriginPatterns("*");
     }
 }

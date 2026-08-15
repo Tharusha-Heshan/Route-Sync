@@ -8,6 +8,8 @@ import lombok.*;
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
+
+@Data
 public class RouteStop {
     private String city;
     private double latitude;

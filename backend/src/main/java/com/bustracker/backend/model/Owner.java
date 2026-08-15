@@ -2,6 +2,7 @@ package com.bustracker.backend.model;
 
 import jakarta.persistence.*;
 import lombok.*;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 @Entity
 @Table(name = "owners")
@@ -22,9 +23,10 @@ public class Owner {
 
     @OneToOne(
             mappedBy = "owner",
-            cascade = CascadeType.ALL,
+            cascade = {CascadeType.PERSIST, CascadeType.MERGE, CascadeType.REFRESH, CascadeType.DETACH},
             fetch = FetchType.LAZY
     )
+    @JsonIgnore
     private Bus bus;
 
 

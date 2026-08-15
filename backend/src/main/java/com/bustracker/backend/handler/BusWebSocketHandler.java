@@ -7,6 +7,7 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.io.IOException;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -25,13 +26,38 @@ public class BusWebSocketHandler extends TextWebSocketHandler {
         sessions.remove(session);
     }
 
+    /**
+     * Get the authenticated owner UID from the session attributes.
+     */
+    public String getOwnerUid(WebSocketSession session) {
+        Map<String, Object> attributes = session.getAttributes();
+        return attributes != null ? (String) attributes.get("ownerUid") : null;
+    }
+
+    /**
+     * Broadcast message only to sessions belonging to the specified owner.
+     */
+    public void broadcastToOwner(String ownerUid, String message) {
+        for (WebSocketSession session : sessions) {
+            if (session.isOpen() && ownerUid.equals(getOwnerUid(session))) {
+                try {
+                    session.sendMessage(new TextMessage(message));
+                } catch (IOException e) {
+                    System.err.println("Error sending WebSocket message: " + e.getMessage());
+                }
+            }
+        }
+    }
+
+    /**
+     * Broadcast message to all connected sessions (for admin/monitoring).
+     */
     public void broadcast(String message) {
         for (WebSocketSession session : sessions) {
             if (session.isOpen()) {
                 try {
                     session.sendMessage(new TextMessage(message));
                 } catch (IOException e) {
-                    // Log connection issue or handle session cleanup
                     System.err.println("Error sending WebSocket message: " + e.getMessage());
                 }
             }

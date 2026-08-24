@@ -1,11 +1,8 @@
 package com.bustracker.backend.model;
 
-import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.*;
+import lombok.*;
 
 import java.util.List;
 
@@ -18,7 +15,7 @@ import java.util.List;
 public class Bus {
 
     @Id
-    private String id; // LIVE-XXXXXX
+    private String id;
 
     @Column(nullable = false, unique = true)
     private String plateNumber;
@@ -26,36 +23,82 @@ public class Bus {
     @Column(nullable = false)
     private String routeNumber;
 
-    // Added to align with simulation and routing logic
-    private String routeId;
-
-    // Changed to nullable with a default value to prevent front-end crash
     @Column(nullable = true)
     private String busType = "Standard";
 
-    @Column(nullable = false)
-    private String originCity;
 
-    @Column(nullable = false)
-    private String destinationCity;
+    // Exact starting location + city label
+    @Embedded
+    @AttributeOverrides({
+            @AttributeOverride(
+                    name = "placeId",
+                    column = @Column(name = "origin_place_id")
+            ),
+            @AttributeOverride(
+                    name = "placeName",
+                    column = @Column(name = "origin_place_name")
+            ),
+            @AttributeOverride(
+                    name = "formattedAddress",
+                    column = @Column(name = "origin_formatted_address")
+            ),
+            @AttributeOverride(
+                    name = "cityName",
+                    column = @Column(name = "origin_city_name")
+            ),
+            @AttributeOverride(
+                    name = "latitude",
+                    column = @Column(name = "origin_latitude")
+            ),
+            @AttributeOverride(
+                    name = "longitude",
+                    column = @Column(name = "origin_longitude")
+            )
+    })
+    private RouteLocation originLocation;
 
-    private double latitude;
-    private double longitude;
 
-    // Added to support the real-time speed, direction, and status
-    private double speed;
-    private double heading;
-    private String status = "ON_TIME";
+    // Exact destination location + city label
+    @Embedded
+    @AttributeOverrides({
+            @AttributeOverride(
+                    name = "placeId",
+                    column = @Column(name = "destination_place_id")
+            ),
+            @AttributeOverride(
+                    name = "placeName",
+                    column = @Column(name = "destination_place_name")
+            ),
+            @AttributeOverride(
+                    name = "formattedAddress",
+                    column = @Column(name = "destination_formatted_address")
+            ),
+            @AttributeOverride(
+                    name = "cityName",
+                    column = @Column(name = "destination_city_name")
+            ),
+            @AttributeOverride(
+                    name = "latitude",
+                    column = @Column(name = "destination_latitude")
+            ),
+            @AttributeOverride(
+                    name = "longitude",
+                    column = @Column(name = "destination_longitude")
+            )
+    })
+    private RouteLocation destinationLocation;
 
-    private boolean active;
 
+    // Intermediate route stops
     @ElementCollection
     @CollectionTable(
             name = "bus_route_stops",
             joinColumns = @JoinColumn(name = "bus_id")
     )
-    private List<RouteStop> stops;
+    private List<RouteStop> middleStops;
 
+
+    // Calculated road path
     @ElementCollection
     @CollectionTable(
             name = "bus_route_path",
@@ -63,6 +106,19 @@ public class Bus {
     )
     private List<LatLng> path;
 
+
+    // Live tracking data
+    private double latitude;
+    private double longitude;
+    private double speed;
+    private double heading;
+
+    private String status = "ON_TIME";
+
+    private boolean active;
+
+
+    // Owner relationship
     @OneToOne
     @JoinColumn(
             name = "owner_id",

@@ -1,6 +1,6 @@
 package com.bustracker.backend.model;
 
-import jakarta.persistence.Embeddable;
+import jakarta.persistence.*;
 import lombok.*;
 
 @Embeddable
@@ -8,11 +8,37 @@ import lombok.*;
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
-
-@Data
 public class RouteStop {
-    private String city;
-    private double latitude;
-    private double longitude;
+
+    @Embedded
+    @AttributeOverrides({
+            @AttributeOverride(
+                    name = "placeId",
+                    column = @Column(name = "place_id")
+            ),
+            @AttributeOverride(
+                    name = "placeName",
+                    column = @Column(name = "place_name")
+            ),
+            @AttributeOverride(
+                    name = "formattedAddress",
+                    column = @Column(name = "formatted_address")
+            ),
+            @AttributeOverride(
+                    name = "cityName",
+                    column = @Column(name = "city_name")
+            ),
+            @AttributeOverride(
+                    name = "latitude",
+                    column = @Column(name = "latitude")
+            ),
+            @AttributeOverride(
+                    name = "longitude",
+                    column = @Column(name = "longitude")
+            )
+    })
+    private RouteLocation location;
+
+    @Column(name = "order_index", nullable = false)
     private int orderIndex;
 }

@@ -15,10 +15,7 @@ public class TrackingController {
     }
 
     @GetMapping("/closest")
-    public TrackingResponse getClosestBus(
-            @RequestParam double lat,
-            @RequestParam double lng,
-            @RequestParam String routeId) {
+    public TrackingResponse getClosestBus(@RequestParam double lat, @RequestParam double lng, @RequestParam String routeId) {
         return trackingService.findClosestBus(lat, lng, routeId);
     }
 }

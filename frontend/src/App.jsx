@@ -4,7 +4,7 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import UserDashboard from './pages/UserDashboardPage';
-import OwnerDashboard from './pages/OwnerDashboardPage';
+import OwnerDashboardPage from './pages/OwnerDashboardPage';
 
 export default function App() {
   return (
@@ -14,7 +14,7 @@ export default function App() {
         <Route path="/" element={<UserDashboard />} />
         
         {/* Clean, completely independent dashboard page path for the bus operators */}
-        <Route path="/owner" element={<OwnerDashboard />} />
+        <Route path="/owner" element={<OwnerDashboardPage />} />
         
         {/* Catch-all fallback redirect to prevent broken pages */}
         <Route path="*" element={<Navigate to="/" replace />} />

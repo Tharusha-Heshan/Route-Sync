@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { loadGoogleMaps } from '../lib/loadGoogleMaps';
+import React, { useEffect, useRef, useState, useCallback } from "react";
+import { loadGoogleMaps } from "../lib/loadGoogleMaps";
+import "./BusMap.css";
 
 const DARK_MAP_STYLE = [
   { elementType: "geometry", stylers: [{ color: "#07090e" }] },
@@ -8,58 +9,58 @@ const DARK_MAP_STYLE = [
   {
     featureType: "administrative.locality",
     elementType: "labels.text.fill",
-    stylers: [{ color: "#cbd5e1" }]
+    stylers: [{ color: "#cbd5e1" }],
   },
   {
     featureType: "poi",
     elementType: "labels.text.fill",
-    stylers: [{ color: "#475569" }]
+    stylers: [{ color: "#475569" }],
   },
   {
     featureType: "poi.park",
     elementType: "geometry",
-    stylers: [{ color: "#0f172a" }]
+    stylers: [{ color: "#0f172a" }],
   },
   {
     featureType: "road",
     elementType: "geometry",
-    stylers: [{ color: "#1e293b" }]
+    stylers: [{ color: "#1e293b" }],
   },
   {
     featureType: "road",
     elementType: "geometry.stroke",
-    stylers: [{ color: "#07090e" }]
+    stylers: [{ color: "#07090e" }],
   },
   {
     featureType: "road",
     elementType: "labels.text.fill",
-    stylers: [{ color: "#64748b" }]
+    stylers: [{ color: "#64748b" }],
   },
   {
     featureType: "road.highway",
     elementType: "geometry",
-    stylers: [{ color: "#334155" }]
+    stylers: [{ color: "#334155" }],
   },
   {
     featureType: "road.highway",
     elementType: "geometry.stroke",
-    stylers: [{ color: "#0f172a" }]
+    stylers: [{ color: "#0f172a" }],
   },
   {
     featureType: "water",
     elementType: "geometry",
-    stylers: [{ color: "#020617" }]
+    stylers: [{ color: "#020617" }],
   },
   {
     featureType: "water",
     elementType: "labels.text.fill",
-    stylers: [{ color: "#334155" }]
-  }
+    stylers: [{ color: "#334155" }],
+  },
 ];
 
 function createBusIconDataUrl(heading, color, isClosest) {
-  const stroke = isClosest ? '#10b981' : '#ffffff';
-  const shadow = isClosest ? 'rgba(16, 185, 129, 0.8)' : 'rgba(0, 0, 0, 0.5)';
+  const stroke = isClosest ? "#10b981" : "#ffffff";
+  const shadow = isClosest ? "rgba(16, 185, 129, 0.8)" : "rgba(0, 0, 0, 0.5)";
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
       <g transform="rotate(${heading} 18 18)">
@@ -72,7 +73,7 @@ function createBusIconDataUrl(heading, color, isClosest) {
       </g>
     </svg>
   `;
-  return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+  return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
 }
 
 function createUserIconDataUrl() {
@@ -82,7 +83,7 @@ function createUserIconDataUrl() {
       <circle cx="12" cy="12" r="6" fill="#3b82f6" stroke="#ffffff" stroke-width="2" />
     </svg>
   `;
-  return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+  return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
 }
 
 function createDestinationIconDataUrl() {
@@ -91,7 +92,21 @@ function createDestinationIconDataUrl() {
       <circle cx="12" cy="12" r="9" fill="#ec4899" stroke="#ffffff" stroke-width="2" />
     </svg>
   `;
-  return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+  return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
+}
+
+function createStopIconDataUrl(type, label) {
+  let bgColor = "#3b82f6";
+  if (type === "destination") bgColor = "#ec4899";
+  if (type === "waypoint") bgColor = "#8b5cf6";
+
+  const svg = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">
+      <circle cx="14" cy="14" r="12" fill="${bgColor}" stroke="#ffffff" stroke-width="2" />
+      <text x="14" y="18" font-size="10" font-weight="bold" fill="#ffffff" text-anchor="middle" font-family="sans-serif">${label}</text>
+    </svg>
+  `;
+  return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
 }
 
 export default function BusMap({
@@ -100,11 +115,12 @@ export default function BusMap({
   userLocation,
   destination,
   onMapClick,
-  closestBusId
+  closestBusId,
 }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const polylineRef = useRef(null);
+  const stopMarkersRef = useRef([]);
   const userMarkerRef = useRef(null);
   const destMarkerRef = useRef(null);
   const busMarkersRef = useRef(new Map());
@@ -116,31 +132,40 @@ export default function BusMap({
   useEffect(() => {
     let isMounted = true;
 
-    loadGoogleMaps().then((googleMaps) => {
-      if (!isMounted || !mapContainerRef.current || mapInstanceRef.current) return;
+    loadGoogleMaps()
+      .then(async (googleMaps) => {
+        if (!isMounted || !mapContainerRef.current || mapInstanceRef.current) {
+          return;
+        }
 
-      const map = new googleMaps.Map(mapContainerRef.current, {
-        center: { lat: 7.8731, lng: 80.7718 }, // Sri Lanka center
-        zoom: 7,
-        styles: DARK_MAP_STYLE,
-        disableDefaultUI: true,
-        zoomControl: false,
-        gestureHandling: 'greedy'
-      });
+        const { Map, InfoWindow } = await googleMaps.importLibrary("maps");
 
-      infoWindowRef.current = new googleMaps.InfoWindow();
-
-      if (onMapClick) {
-        map.addListener('click', (e) => {
-          onMapClick({ lat: e.latLng.lat(), lng: e.latLng.lng() });
+        const map = new Map(mapContainerRef.current, {
+          center: { lat: 7.8731, lng: 80.7718 },
+          zoom: 7,
+          styles: DARK_MAP_STYLE,
+          disableDefaultUI: true,
+          zoomControl: false,
+          gestureHandling: "greedy",
         });
-      }
 
-      mapInstanceRef.current = map;
-      setMapLoaded(true);
-    }).catch(err => {
-      console.error('Failed to load Google Maps:', err);
-    });
+        infoWindowRef.current = new InfoWindow();
+
+        if (onMapClick) {
+          map.addListener("click", (e) => {
+            onMapClick({
+              lat: e.latLng.lat(),
+              lng: e.latLng.lng(),
+            });
+          });
+        }
+
+        mapInstanceRef.current = map;
+        setMapLoaded(true);
+      })
+      .catch((err) => {
+        console.error("Failed to load Google Maps:", err);
+      });
 
     return () => {
       isMounted = false;
@@ -150,7 +175,7 @@ export default function BusMap({
   // Update map click listener if onMapClick changes
   useEffect(() => {
     if (!mapInstanceRef.current || !onMapClick) return;
-    const clickListener = mapInstanceRef.current.addListener('click', (e) => {
+    const clickListener = mapInstanceRef.current.addListener("click", (e) => {
       onMapClick({ lat: e.latLng.lat(), lng: e.latLng.lng() });
     });
     return () => {
@@ -172,26 +197,70 @@ export default function BusMap({
       polylineRef.current = null;
     }
 
+    // Clear existing stop markers
+    stopMarkersRef.current.forEach((m) => m.setMap(null));
+    stopMarkersRef.current = [];
+
     if (selectedRoute && selectedRoute.path && selectedRoute.path.length > 0) {
-      const pathCoords = selectedRoute.path.map(p => ({
+      const pathCoords = selectedRoute.path.map((p) => ({
         lat: Number(p.latitude),
-        lng: Number(p.longitude)
+        lng: Number(p.longitude),
       }));
 
       const polyline = new googleMaps.Polyline({
         path: pathCoords,
         geodesic: true,
-        strokeColor: selectedRoute.color || '#3b82f6',
+        strokeColor: selectedRoute.color || "#3b82f6",
         strokeOpacity: 0.85,
         strokeWeight: 5,
-        map: map
+        map: map,
       });
 
       polylineRef.current = polyline;
 
+      // Render Stop Markers if available
+      if (selectedRoute.stopMarkers && selectedRoute.stopMarkers.length > 0) {
+        selectedRoute.stopMarkers.forEach((stop, idx) => {
+          let label = String(idx + 1);
+          if (stop.type === "origin") label = "A";
+          if (stop.type === "destination") label = "B";
+          if (stop.type === "waypoint") label = String(idx);
+
+          const marker = new googleMaps.Marker({
+            position: { lat: stop.lat, lng: stop.lng },
+            map: map,
+            title: stop.name,
+            icon: {
+              url: createStopIconDataUrl(stop.type, label),
+              scaledSize: new googleMaps.Size(28, 28),
+              anchor: new googleMaps.Point(14, 14),
+            },
+          });
+
+          marker.addListener("click", () => {
+            if (infoWindowRef.current) {
+              infoWindowRef.current.setContent(`
+                <div style="color: #0f172a; padding: 4px; font-family: sans-serif; font-size: 0.85rem;">
+                  <div style="font-weight: 700;">${stop.name}</div>
+                  <div style="font-size: 0.75rem; color: #64748b; text-transform: capitalize;">${stop.type} stop</div>
+                </div>
+              `);
+              infoWindowRef.current.open(map, marker);
+            }
+          });
+
+          stopMarkersRef.current.push(marker);
+        });
+      }
+
       // Fit bounds
       const bounds = new googleMaps.LatLngBounds();
-      pathCoords.forEach(coord => bounds.extend(coord));
+      pathCoords.forEach((coord) => bounds.extend(coord));
+      if (selectedRoute.stopMarkers) {
+        selectedRoute.stopMarkers.forEach((stop) =>
+          bounds.extend({ lat: stop.lat, lng: stop.lng })
+        );
+      }
       map.fitBounds(bounds, { top: 60, bottom: 60, left: 60, right: 60 });
     }
   }, [selectedRoute, mapLoaded]);
@@ -209,12 +278,12 @@ export default function BusMap({
         userMarkerRef.current = new googleMaps.Marker({
           position,
           map,
-          title: 'Your Location',
+          title: "Your Location",
           icon: {
             url: createUserIconDataUrl(),
             scaledSize: new googleMaps.Size(24, 24),
-            anchor: new googleMaps.Point(12, 12)
-          }
+            anchor: new googleMaps.Point(12, 12),
+          },
         });
       } else {
         userMarkerRef.current.setPosition(position);
@@ -243,12 +312,12 @@ export default function BusMap({
         destMarkerRef.current = new googleMaps.Marker({
           position,
           map,
-          title: 'Destination',
+          title: "Destination",
           icon: {
             url: createDestinationIconDataUrl(),
             scaledSize: new googleMaps.Size(24, 24),
-            anchor: new googleMaps.Point(12, 12)
-          }
+            anchor: new googleMaps.Point(12, 12),
+          },
         });
       } else {
         destMarkerRef.current.setPosition(position);
@@ -264,7 +333,7 @@ export default function BusMap({
     if (!mapLoaded || !mapInstanceRef.current || !window.google) return;
     const map = mapInstanceRef.current;
     const googleMaps = window.google.maps;
-    const currentBusIds = new Set(buses.map(b => b.id));
+    const currentBusIds = new Set(buses.map((b) => b.id));
 
     // Remove old bus markers
     busMarkersRef.current.forEach((marker, id) => {
@@ -275,19 +344,27 @@ export default function BusMap({
     });
 
     // Add / Update bus markers
-    buses.forEach(bus => {
-      const position = { lat: Number(bus.latitude), lng: Number(bus.longitude) };
+    buses.forEach((bus) => {
+      const position = {
+        lat: Number(bus.latitude),
+        lng: Number(bus.longitude),
+      };
       const isClosest = bus.id === closestBusId;
-      const routeColor = (selectedRoute && selectedRoute.id === bus.routeId)
-        ? selectedRoute.color
-        : '#64748b';
+      const routeColor =
+        selectedRoute && selectedRoute.id === bus.routeId
+          ? selectedRoute.color
+          : "#64748b";
 
-      const iconUrl = createBusIconDataUrl(bus.heading || 0, routeColor, isClosest);
+      const iconUrl = createBusIconDataUrl(
+        bus.heading || 0,
+        routeColor,
+        isClosest
+      );
 
       const iconObject = {
         url: iconUrl,
         scaledSize: new googleMaps.Size(36, 36),
-        anchor: new googleMaps.Point(18, 18)
+        anchor: new googleMaps.Point(18, 18),
       };
 
       let marker = busMarkersRef.current.get(bus.id);
@@ -297,16 +374,22 @@ export default function BusMap({
           position,
           map,
           title: `Bus ${bus.plateNumber || bus.id}`,
-          icon: iconObject
+          icon: iconObject,
         });
 
-        marker.addListener('click', () => {
+        marker.addListener("click", () => {
           if (infoWindowRef.current) {
             infoWindowRef.current.setContent(`
               <div style="color: #0f172a; padding: 4px; font-family: sans-serif; font-size: 0.85rem;">
-                <div style="font-weight: 700; margin-bottom: 4px;">Bus ${bus.plateNumber || bus.id}</div>
+                <div style="font-weight: 700; margin-bottom: 4px;">Bus ${
+                  bus.plateNumber || bus.id
+                }</div>
                 <div>Speed: ${Math.round(bus.speed || 0)} km/h</div>
-                <div>Status: <span style="color: ${bus.status === 'ON_TIME' || bus.status === 'DRIVING' ? '#10b981' : '#f59e0b'}; font-weight: 600;">${bus.status || 'Active'}</span></div>
+                <div>Status: <span style="color: ${
+                  bus.status === "ON_TIME" || bus.status === "DRIVING"
+                    ? "#10b981"
+                    : "#f59e0b"
+                }; font-weight: 600;">${bus.status || "Active"}</span></div>
               </div>
             `);
             infoWindowRef.current.open(map, marker);
@@ -323,20 +406,9 @@ export default function BusMap({
 
   return (
     <div className="map-viewport">
-      <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
+      <div ref={mapContainerRef} className="map-container" />
       {!mapLoaded && (
-        <div style={{
-          position: 'absolute',
-          inset: 0,
-          background: '#07090e',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: '#94a3b8',
-          fontSize: '0.9rem'
-        }}>
-          Loading Google Maps...
-        </div>
+        <div className="map-loading-overlay">Loading Google Maps...</div>
       )}
     </div>
   );

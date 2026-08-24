@@ -1,0 +1,820 @@
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import {
+  Bus,
+  Radio,
+  EyeOff,
+  Trash2,
+  ShieldAlert,
+  RefreshCw,
+  LogOut,
+  X,
+  GripVertical,
+} from "lucide-react";
+import { auth } from "../lib/firebase";
+import { onAuthStateChanged, signOut } from "firebase/auth";
+import FirebaseAuth from "./FirebaseAuth";
+import { loadGoogleMaps } from "../lib/loadGoogleMaps";
+import GooglePlacePicker from "./GooglePlacePicker";
+import "./OwnerDashboardPanel.css";
+
+export default function OwnerDashboardPanel({
+  onRegistered,
+  onDataDeleted,
+  onPathChange,
+}) {
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  const [registeredBus, setRegisteredBus] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const [isSharing, setIsSharing] = useState(false);
+  const [currentPos, setCurrentPos] = useState(null);
+  const [gpsError, setGpsError] = useState(null);
+  const watchIdRef = useRef(null);
+  const postIntervalRef = useRef(null);
+
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [isToggling, setIsToggling] = useState(false);
+
+  // Registration Form State
+  const [originCity, setOriginCity] = useState("");
+  const [originLocation, setOriginLocation] = useState(null);
+
+  const [destinationCity, setDestinationCity] = useState("");
+  const [destinationLocation, setDestinationLocation] = useState(null);
+  const [plateNumber, setPlateNumber] = useState("");
+  const [routeNumber, setRouteNumber] = useState("");
+  const [registering, setRegistering] = useState(false);
+
+  // Dynamic Middle Cities State
+  const [middleStops, setMiddleStops] = useState([]);
+
+  const [newMiddleLocation, setNewMiddleLocation] = useState(null);
+  const [newMiddleCity, setNewMiddleCity] = useState("");
+
+  // Drag and Drop Refs for list reordering
+  const dragItem = useRef();
+  const dragOverItem = useRef();
+
+  // Load Google Maps SDK
+  useEffect(() => {
+    loadGoogleMaps().catch((err) =>
+      console.warn("Google Maps load error:", err)
+    );
+  }, []);
+
+  // Notify parent of path changes for real-time map preview
+  useEffect(() => {
+    if (!onPathChange) return;
+
+    const stops = [
+      originLocation
+        ? {
+            ...originLocation,
+            cityName: originCity,
+          }
+        : null,
+
+      ...middleStops.map((stop) => ({
+        ...stop.location,
+        cityName: stop.cityName,
+      })),
+
+      destinationLocation
+        ? {
+            ...destinationLocation,
+            cityName: destinationCity,
+          }
+        : null,
+    ].filter(Boolean);
+
+    onPathChange({
+      plateNumber,
+      routeNumber,
+      originCity,
+      destinationCity,
+      originLocation,
+      destinationLocation,
+      middleStops,
+      stops,
+    });
+  }, [
+    originCity,
+    originLocation,
+    middleStops,
+    destinationCity,
+    destinationLocation,
+    plateNumber,
+    routeNumber,
+    onPathChange,
+  ]);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser);
+      if (currentUser) {
+        await loadMyBus(currentUser);
+      }
+      setAuthLoading(false);
+    });
+    return () => unsub();
+  }, []);
+
+  const loadMyBus = async (currentUser) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const token = await currentUser.getIdToken();
+      const res = await fetch("/api/buses/my-bus", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setRegisteredBus(data);
+        setIsSharing(data.active);
+        if (onRegistered) onRegistered(data);
+      } else {
+        setRegisteredBus(null);
+      }
+    } catch (err) {
+      console.warn("Could not load bus:", err);
+      setRegisteredBus(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!registeredBus || !registeredBus.active) {
+      stopGps();
+      return;
+    }
+    startGps();
+    return () => stopGps();
+  }, [registeredBus]);
+
+  const startGps = () => {
+    if (!navigator.geolocation) {
+      setGpsError("Geolocation not supported.");
+      return;
+    }
+    const id = navigator.geolocation.watchPosition(
+      (pos) => {
+        setCurrentPos({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setGpsError(null);
+        setIsSharing(true);
+      },
+      (err) => {
+        let msg = "Position unavailable.";
+        if (err.code === 1) msg = "Location permission denied.";
+        else if (err.code === 3) msg = "Location timeout - retrying...";
+        setGpsError(msg);
+        setIsSharing(false);
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 2000 }
+    );
+    watchIdRef.current = id;
+  };
+
+  const stopGps = () => {
+    if (watchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    if (postIntervalRef.current) {
+      clearInterval(postIntervalRef.current);
+      postIntervalRef.current = null;
+    }
+    setIsSharing(false);
+  };
+
+  const postLocation = useCallback(
+    async (lat, lng) => {
+      if (!registeredBus || !user || !isSharing) return;
+      try {
+        const token = await user.getIdToken();
+        await fetch(`/api/buses/${registeredBus.busId}/location`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            latitude: lat,
+            longitude: lng,
+            speed: 0,
+            heading: 0,
+          }),
+        });
+      } catch (err) {
+        console.warn("Location post failed:", err);
+      }
+    },
+    [registeredBus, user, isSharing]
+  );
+
+  useEffect(() => {
+    if (!isSharing || !currentPos) return;
+    postLocation(currentPos.lat, currentPos.lng);
+    const iv = setInterval(
+      () => postLocation(currentPos.lat, currentPos.lng),
+      3000
+    );
+    postIntervalRef.current = iv;
+    return () => {
+      clearInterval(iv);
+      postIntervalRef.current = null;
+    };
+  }, [isSharing, currentPos?.lat, currentPos?.lng, postLocation]);
+
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    if (
+      !plateNumber ||
+      !routeNumber ||
+      !originCity ||
+      !destinationCity ||
+      !originLocation ||
+      !destinationLocation ||
+      !user
+    ) {
+      return;
+    }
+    setRegistering(true);
+    setError(null);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/buses/register", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          plateNumber,
+          routeNumber,
+
+          originCity,
+          destinationCity,
+
+          originLocation,
+          destinationLocation,
+
+          middleStops: middleStops.map((stop) => ({
+            placeId: stop.location.placeId,
+            placeName: stop.location.placeName,
+            formattedAddress: stop.location.formattedAddress,
+            cityName: stop.cityName,
+            latitude: stop.location.latitude,
+            longitude: stop.location.longitude,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setRegisteredBus(data);
+        setIsSharing(true);
+        if (onRegistered) onRegistered(data);
+      } else {
+        setError(data.error || "Registration failed. Please try again.");
+      }
+    } catch (err) {
+      setError("Network error. Check your connection.");
+    } finally {
+      setRegistering(false);
+    }
+  };
+
+  const handleToggleActive = async () => {
+    if (!registeredBus || !user || isToggling) return;
+    setIsToggling(true);
+    const nextState = !isSharing;
+
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(
+        `/api/buses/${registeredBus.busId}/toggle-active`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ active: nextState }),
+        }
+      );
+
+      if (res.ok) {
+        setRegisteredBus((prev) => ({ ...prev, active: nextState }));
+        if (nextState) {
+          startGps();
+        } else {
+          stopGps();
+        }
+      } else {
+        console.warn("Failed to sync status toggle with server.");
+      }
+    } catch (err) {
+      console.error("Toggle sync failed:", err);
+    } finally {
+      setIsToggling(false);
+    }
+  };
+
+  const handleDeleteBus = async () => {
+    if (!registeredBus || !user) return;
+
+    setIsDeleting(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/buses/${registeredBus.busId}`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+      });
+
+      if (res.ok) {
+        stopGps();
+        setRegisteredBus(null);
+        setShowDeleteModal(false);
+        setPlateNumber("");
+        setRouteNumber("");
+        setOriginCity("");
+        setOriginLocation(null);
+
+        setDestinationCity("");
+        setDestinationLocation(null);
+
+        setMiddleStops([]);
+
+        setNewMiddleCity("");
+        setNewMiddleLocation(null);
+
+        if (onDataDeleted) {
+          onDataDeleted();
+        }
+      } else {
+        setError(
+          `Failed to delete vehicle. Server responded with status ${res.status}`
+        );
+      }
+    } catch (err) {
+      setError(
+        "Network connectivity breakdown. Could not communicate deletion request."
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  // Drag and Drop Helpers
+  const handleDragStart = (e, index) => {
+    dragItem.current = index;
+  };
+
+  const handleDragEnter = (e, index) => {
+    dragOverItem.current = index;
+  };
+
+  const handleDrop = () => {
+    if (dragItem.current !== null && dragOverItem.current !== null) {
+      const copyListItems = [...middleStops];
+
+      const dragItemContent = copyListItems[dragItem.current];
+
+      copyListItems.splice(dragItem.current, 1);
+
+      copyListItems.splice(dragOverItem.current, 0, dragItemContent);
+
+      dragItem.current = null;
+      dragOverItem.current = null;
+
+      setMiddleStops(copyListItems);
+    }
+  };
+
+  const handleAddMiddleCity = () => {
+    if (!newMiddleLocation || !newMiddleCity.trim()) {
+      return;
+    }
+
+    setMiddleStops([
+      ...middleStops,
+      {
+        location: newMiddleLocation,
+        cityName: newMiddleCity.trim(),
+      },
+    ]);
+
+    setNewMiddleLocation(null);
+    setNewMiddleCity("");
+  };
+
+  const removeMiddleCity = (index) => {
+    const updated = middleStops.filter((_, i) => i !== index);
+
+    setMiddleStops(updated);
+  };
+
+  if (authLoading) {
+    return (
+      <div className="owner-panel-loading-state">
+        <RefreshCw size={28} className="owner-panel-loading-spinner" />
+        <p className="owner-panel-loading-text">Loading secure portal...</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <FirebaseAuth />;
+  }
+
+  if (loading) {
+    return (
+      <div className="owner-panel-loading-state">
+        <RefreshCw size={28} className="owner-panel-loading-spinner" />
+        <p className="owner-panel-loading-text">
+          Fetching your vehicle profile...
+        </p>
+      </div>
+    );
+  }
+
+  const displayName = user.displayName || user.email?.split("@")[0] || "Owner";
+
+  return (
+    <div className="owner-panel-container">
+      <div className="owner-user-header">
+        <div>
+          <div className="owner-user-welcome">Welcome back 👋</div>
+          <div className="owner-user-name">{displayName}</div>
+          <div className="owner-user-email">{user.email}</div>
+        </div>
+        <button
+          onClick={() => signOut(auth)}
+          title="Sign out"
+          className="owner-signout-btn"
+        >
+          <LogOut size={14} /> Sign Out
+        </button>
+      </div>
+
+      {registeredBus ? (
+        <div className="owner-card-panel">
+          <div className="owner-bus-card-header">
+            <div
+              className={`owner-bus-icon-container ${
+                isSharing ? "live" : "idle"
+              }`}
+            >
+              <Bus size={22} color={isSharing ? "#10b981" : "#f59e0b"} />
+            </div>
+            <div>
+              <div className="owner-bus-card-title">Your Registered Bus</div>
+              <div className="owner-bus-card-id">ID: {registeredBus.busId}</div>
+            </div>
+            <span
+              className={`owner-bus-status-tag ${isSharing ? "live" : "idle"}`}
+            >
+              {isSharing ? "● LIVE" : "◌ IDLE"}
+            </span>
+          </div>
+
+          <div className="owner-bus-details-table">
+            <Row label="Plate Number" value={registeredBus.plateNumber} />
+            <Row
+              label="Route Number"
+              value={registeredBus.routeNumber || "—"}
+              valueColor="#f59e0b"
+            />
+            <Row
+              label="Route"
+              value={`${registeredBus.originCity || "-"} → ${
+                registeredBus.destinationCity || "-"
+              }`}
+              valueColor="#3b82f6"
+            />
+            {currentPos && (
+              <Row
+                label="Current Position"
+                value={`${currentPos.lat.toFixed(5)}, ${currentPos.lng.toFixed(
+                  5
+                )}`}
+                valueColor="#34d399"
+              />
+            )}
+          </div>
+
+          {gpsError && (
+            <div className="owner-gps-error">
+              <X size={14} /> {gpsError}
+            </div>
+          )}
+
+          <button
+            onClick={handleToggleActive}
+            disabled={isToggling}
+            className={`owner-toggle-sharing-btn ${
+              isSharing ? "stop" : "start"
+            }`}
+            style={{
+              opacity: isToggling ? 0.7 : 1,
+              cursor: isToggling ? "not-allowed" : "pointer",
+            }}
+          >
+            {isToggling ? (
+              <>
+                <RefreshCw
+                  size={16}
+                  style={{ animation: "spin 1s linear infinite" }}
+                />{" "}
+                Updating status...
+              </>
+            ) : isSharing ? (
+              <>
+                <EyeOff size={16} /> Stop Location Sharing
+              </>
+            ) : (
+              <>
+                <Radio size={16} /> Resume Location Sharing
+              </>
+            )}
+          </button>
+
+          <div style={{ textAlign: "center" }}>
+            <button
+              onClick={() => setShowDeleteModal(true)}
+              className="owner-delete-trigger-btn"
+            >
+              <Trash2 size={12} /> Deregister & Delete Bus
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={handleRegister} className="owner-card-panel">
+          <div className="register-form-header">
+            <div className="register-form-icon-box">
+              <Bus size={20} color="#3b82f6" />
+            </div>
+            <div>
+              <div className="register-form-title">Register Your Bus</div>
+              <div className="register-form-subtitle">
+                Start broadcasting your route to passengers
+              </div>
+            </div>
+          </div>
+
+          {error && (
+            <div className="owner-gps-error">
+              <X size={14} /> {error}
+            </div>
+          )}
+
+          <div className="register-grid-2col">
+            <div className="register-col-item">
+              <label className="city-autocomplete-label">Plate Number</label>
+              <input
+                type="text"
+                value={plateNumber}
+                onChange={(e) => setPlateNumber(e.target.value)}
+                required
+                placeholder="e.g. NB-1234"
+                className="register-input-field"
+              />
+            </div>
+            <div className="register-col-item">
+              <label className="city-autocomplete-label">Route Number</label>
+              <input
+                type="text"
+                value={routeNumber}
+                onChange={(e) => setRouteNumber(e.target.value)}
+                required
+                placeholder="e.g. 138"
+                className="register-input-field"
+              />
+            </div>
+          </div>
+
+          <div className="location-section">
+            <label className="city-autocomplete-label">Starting Location</label>
+
+            <GooglePlacePicker
+              value={originLocation}
+              placeholder="Search exact starting location..."
+              onSelect={setOriginLocation}
+            />
+
+            <input
+              type="text"
+              value={originCity}
+              onChange={(e) => setOriginCity(e.target.value)}
+              required
+              placeholder="City name, e.g. Colombo"
+              className="register-input-field"
+            />
+          </div>
+
+          <div className="middle-cities-section">
+            <label className="city-autocomplete-label">
+              Middle Route Stops
+            </label>
+
+            <GooglePlacePicker
+              value={newMiddleLocation}
+              placeholder="Search exact middle stop..."
+              onSelect={setNewMiddleLocation}
+            />
+
+            <input
+              type="text"
+              value={newMiddleCity}
+              onChange={(e) => setNewMiddleCity(e.target.value)}
+              placeholder="City name, e.g. Dambulla"
+              className="register-input-field"
+            />
+
+            <button
+              type="button"
+              onClick={handleAddMiddleCity}
+              disabled={!newMiddleLocation || !newMiddleCity.trim()}
+              className="middle-city-add-btn"
+            >
+              Add Stop
+            </button>
+
+            {middleStops.length > 0 && (
+              <div className="middle-cities-list">
+                {middleStops.map((stop, index) => (
+                  <div
+                    key={index}
+                    draggable
+                    onDragStart={(e) => handleDragStart(e, index)}
+                    onDragEnter={(e) => handleDragEnter(e, index)}
+                    onDragEnd={handleDrop}
+                    onDragOver={(e) => e.preventDefault()}
+                    className="middle-city-item"
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 10,
+                      }}
+                    >
+                      <GripVertical size={14} color="#64748b" />
+
+                      <div>
+                        <div
+                          style={{
+                            fontSize: "0.85rem",
+                            color: "#cbd5e1",
+                            fontWeight: 600,
+                          }}
+                        >
+                          {stop.cityName}
+                        </div>
+
+                        <div
+                          style={{
+                            fontSize: "0.72rem",
+                            color: "#64748b",
+                            marginTop: 2,
+                          }}
+                        >
+                          {stop.location.placeName}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => removeMiddleCity(index)}
+                      className="middle-city-remove-btn"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {middleStops.length === 0 && (
+              <div className="middle-cities-empty">
+                No middle stops added yet.
+              </div>
+            )}
+          </div>
+
+          <div className="location-section">
+            <label className="city-autocomplete-label">Destination</label>
+
+            <GooglePlacePicker
+              value={destinationLocation}
+              placeholder="Search exact destination..."
+              onSelect={setDestinationLocation}
+            />
+
+            <input
+              type="text"
+              value={destinationCity}
+              onChange={(e) => setDestinationCity(e.target.value)}
+              required
+              placeholder="City name, e.g. Trincomalee"
+              className="register-input-field"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={
+              registering ||
+              !plateNumber ||
+              !routeNumber ||
+              !originCity ||
+              !destinationCity ||
+              !originLocation ||
+              !destinationLocation
+            }
+            className="register-submit-btn"
+          >
+            {registering ? (
+              <>
+                <RefreshCw
+                  size={16}
+                  style={{ animation: "spin 1s linear infinite" }}
+                />{" "}
+                Registering...
+              </>
+            ) : (
+              <>
+                <Radio size={16} /> Register Bus & Start Route
+              </>
+            )}
+          </button>
+        </form>
+      )}
+
+      {showDeleteModal && (
+        <div className="modal-overlay">
+          <div className="modal-content-card">
+            <div className="modal-header-danger">
+              <ShieldAlert size={22} />
+              <h4 className="modal-title">Confirm Permanent Deletion</h4>
+            </div>
+            <p className="modal-body-text">
+              This will permanently remove your bus from the system, stop all
+              live tracking, and delete the route. This action cannot be undone.
+            </p>
+            <div className="modal-actions-row">
+              <button
+                onClick={() => setShowDeleteModal(false)}
+                disabled={isDeleting}
+                className="modal-cancel-btn"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDeleteBus}
+                disabled={isDeleting}
+                className="modal-confirm-delete-btn"
+              >
+                {isDeleting ? (
+                  <>
+                    <RefreshCw
+                      size={14}
+                      style={{ animation: "spin 1s linear infinite" }}
+                    />{" "}
+                    Deleting...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={14} /> Yes, Delete
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Row({ label, value, valueColor }) {
+  return (
+    <div className="owner-bus-detail-row">
+      <span className="owner-bus-detail-label">{label}</span>
+      <span
+        className="owner-bus-detail-val"
+        style={{ color: valueColor || "#f8fafc" }}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}

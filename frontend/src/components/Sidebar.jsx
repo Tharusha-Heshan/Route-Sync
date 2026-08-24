@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { MapPin, Navigation, Compass, AlertCircle, Radio, X, Bus, Search } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import './Sidebar.css';
 
 // Reusable Dynamic City Search Dropdown Component
 function AsyncCitySearch({ placeholder, icon: Icon, color, onSelectLocation, selectedLocationLabel }) {
@@ -42,80 +43,41 @@ function AsyncCitySearch({ placeholder, icon: Icon, color, onSelectLocation, sel
   };
 
   return (
-    <div style={{ position: 'relative', width: '100%' }}>
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 10,
-        backgroundColor: 'rgba(7, 9, 14, 0.65)',
-        border: `1px solid ${selectedLocationLabel ? color : 'rgba(255, 255, 255, 0.08)'}`,
-        borderRadius: '8px',
-        padding: '0.6rem 0.8rem',
-      }}>
+    <div className="async-search-container">
+      <div 
+        className="async-search-box"
+        style={{ borderColor: selectedLocationLabel ? color : 'rgba(255, 255, 255, 0.08)' }}
+      >
         <Icon size={16} color={selectedLocationLabel ? color : '#94a3b8'} />
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-          <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: '#64748b', fontWeight: 600 }}>
+        <div className="async-search-content">
+          <div className="async-search-label">
             {placeholder}
           </div>
           <input
             type="text"
             value={selectedLocationLabel || query}
             onChange={(e) => {
-              if (selectedLocationLabel) onSelectLocation(null, null); // clear selection on new type
+              if (selectedLocationLabel) onSelectLocation(null, null);
               setQuery(e.target.value);
             }}
             placeholder="Type to search location..."
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: '#e2e8f0',
-              fontSize: '0.8rem',
-              outline: 'none',
-              width: '100%',
-              textOverflow: 'ellipsis'
-            }}
+            className="async-search-input"
           />
         </div>
-        {isSearching && <Radio size={14} color={color} style={{ animation: 'pulse 1.5s infinite' }} />}
+        {isSearching && <Radio size={14} color={color} className="async-search-spinner" />}
       </div>
 
       {/* Floating Auto-complete Results Dropdown */}
       {dropdownOpen && results.length > 0 && !selectedLocationLabel && (
-        <ul style={{
-          position: 'absolute',
-          top: '100%',
-          left: 0,
-          right: 0,
-          backgroundColor: '#0f172a',
-          border: '1px solid rgba(255,255,255,0.1)',
-          borderRadius: '8px',
-          marginTop: '4px',
-          padding: 0,
-          listStyle: 'none',
-          maxHeight: '180px',
-          overflowY: 'auto',
-          zIndex: 50,
-          boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.5)'
-        }}>
+        <ul className="async-search-dropdown">
           {results.map((city, idx) => (
             <li 
               key={idx}
               onClick={() => handleSelect(city)}
-              style={{
-                padding: '10px 12px',
-                fontSize: '0.75rem',
-                color: '#cbd5e1',
-                cursor: 'pointer',
-                borderBottom: '1px solid rgba(255,255,255,0.05)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8
-              }}
-              onMouseOver={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.05)'}
-              onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+              className="async-search-item"
             >
               <Search size={12} color="#64748b" />
-              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <span className="async-search-item-text">
                 {city.name}
               </span>
             </li>
@@ -142,12 +104,10 @@ export default function Sidebar({
 }) {
   const navigate = useNavigate();
 
-  // Keep track of the display labels for our custom selected coordinates
   const [userLocLabel, setUserLocLabel] = useState("");
   const [destLabel, setDestLabel] = useState("");
 
   const handleUserLocationSelect = (coords, label) => {
-    // Note: Ensure your App.jsx passes down setUserLocation setter!
     if (setUserLocation) setUserLocation(coords); 
     setUserLocLabel(label || "");
   };
@@ -157,24 +117,24 @@ export default function Sidebar({
     setDestLabel(label || "");
   };
 
+  const getStatusDotClass = (status) => {
+    if (status === 'CONNECTED') return 'connected';
+    if (status === 'CONNECTING') return 'connecting';
+    return 'disconnected';
+  };
+
   return (
     <div className={`hud-overlay panel-drawer ${isOpen ? 'drawer-open' : ''}`}>
       {/* App Branding & Connection Status */}
       <div className="glass-panel map-control-panel">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <div className="sidebar-header-row">
           <h1 className="panel-title">
             <Compass style={{ color: '#3b82f6' }} />
             OmniBus Tracker
           </h1>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="sidebar-status-container">
             <span className={`status-badge badge-${connectionStatus.toLowerCase()}`}>
-              <span style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                backgroundColor: connectionStatus === 'CONNECTED' ? '#10b981' : connectionStatus === 'CONNECTING' ? '#f59e0b' : '#ef4444',
-                display: 'inline-block'
-              }}></span>
+              <span className={`sidebar-status-dot ${getStatusDotClass(connectionStatus)}`}></span>
               {connectionStatus}
             </span>
             <button className="drawer-close-btn" onClick={onClose} aria-label="Close panel">
@@ -203,8 +163,8 @@ export default function Sidebar({
         </div>
 
         {selectedRoute && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.8rem', color: '#94a3b8', marginTop: -6 }}>
-            <span style={{ width: 10, height: 10, borderRadius: '50%', backgroundColor: selectedRoute.color }}></span>
+          <div className="sidebar-route-info">
+            <span className="sidebar-route-dot" style={{ backgroundColor: selectedRoute.color }}></span>
             <span>Route active with {busesCount} simulated buses</span>
           </div>
         )}
@@ -212,9 +172,9 @@ export default function Sidebar({
 
       {/* Geolocation Configuration - Dynamic Search Update */}
       <div className="glass-panel map-control-panel">
-        <h2 style={{ fontSize: '0.825rem', fontWeight: 700, marginBottom: 14, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#e2e8f0' }}>Choose Journey</h2>
+        <h2 className="sidebar-section-title">Choose Journey</h2>
         
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="sidebar-search-group">
           {/* Dynamic Origin Search */}
           <AsyncCitySearch 
             placeholder="Your Location" 
@@ -252,9 +212,9 @@ export default function Sidebar({
             </span>
           </div>
 
-          <div style={{ marginBottom: 12 }}>
-            <div style={{ fontSize: '0.9rem', fontWeight: 700 }}>Bus {closestBusDetails.closestBus.id}</div>
-            <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 500 }}>Plate: {closestBusDetails.closestBus.plateNumber}</div>
+          <div className="sidebar-bus-info-header">
+            <div className="sidebar-bus-id">Bus {closestBusDetails.closestBus.id}</div>
+            <div className="sidebar-bus-plate">Plate: {closestBusDetails.closestBus.plateNumber}</div>
           </div>
 
           <div className="tracking-stats">
@@ -274,7 +234,7 @@ export default function Sidebar({
             </div>
           </div>
 
-          <div style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', fontSize: '0.725rem', color: '#94a3b8' }}>
+          <div className="sidebar-bus-footer">
             <span>Speed: {Math.round(closestBusDetails.closestBus.speed)} km/h</span>
             <span>Status: <span style={{ 
               color: closestBusDetails.closestBus.status === 'ON_TIME' ? '#10b981' : '#f59e0b',
@@ -298,23 +258,10 @@ export default function Sidebar({
       )}
 
       {/* Navigation to Owner Portal */}
-      <div style={{ marginTop: 'auto', paddingTop: '1.5rem' }}>
+      <div className="sidebar-owner-portal-wrapper">
         <button 
           onClick={() => navigate('/owner')}
-          className="custom-select"
-          style={{ 
-            width: '100%',
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'center',
-            gap: 10, 
-            cursor: 'pointer',
-            borderColor: 'rgba(52, 211, 153, 0.4)',
-            backgroundColor: 'rgba(52, 211, 153, 0.1)',
-            color: '#34d399',
-            padding: '0.8rem',
-            fontWeight: 600
-          }}
+          className="sidebar-owner-portal-btn"
         >
           <Bus size={18} />
           Bus Owner Portal

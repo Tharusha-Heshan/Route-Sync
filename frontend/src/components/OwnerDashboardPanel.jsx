@@ -53,7 +53,6 @@ export default function OwnerDashboardPanel({
   const [middleStops, setMiddleStops] = useState([]);
 
   const [newMiddleLocation, setNewMiddleLocation] = useState(null);
-  const [newMiddleCity, setNewMiddleCity] = useState("");
 
   // Drag and Drop Refs for list reordering
   const dragItem = useRef();
@@ -78,10 +77,7 @@ export default function OwnerDashboardPanel({
           }
         : null,
 
-      ...middleStops.map((stop) => ({
-        ...stop.location,
-        cityName: stop.cityName,
-      })),
+      ...middleStops.map((stop) => stop.location),
 
       destinationLocation
         ? {
@@ -267,7 +263,6 @@ export default function OwnerDashboardPanel({
             placeId: stop.location.placeId,
             placeName: stop.location.placeName,
             formattedAddress: stop.location.formattedAddress,
-            cityName: stop.cityName,
             latitude: stop.location.latitude,
             longitude: stop.location.longitude,
           })),
@@ -352,7 +347,6 @@ export default function OwnerDashboardPanel({
 
         setMiddleStops([]);
 
-        setNewMiddleCity("");
         setNewMiddleLocation(null);
 
         if (onDataDeleted) {
@@ -399,20 +393,16 @@ export default function OwnerDashboardPanel({
   };
 
   const handleAddMiddleCity = () => {
-    if (!newMiddleLocation || !newMiddleCity.trim()) {
-      return;
-    }
+    if (!newMiddleLocation) return;
 
-    setMiddleStops([
-      ...middleStops,
+    setMiddleStops((prev) => [
+      ...prev,
       {
         location: newMiddleLocation,
-        cityName: newMiddleCity.trim(),
       },
     ]);
 
     setNewMiddleLocation(null);
-    setNewMiddleCity("");
   };
 
   const removeMiddleCity = (index) => {
@@ -603,51 +593,53 @@ export default function OwnerDashboardPanel({
           <div className="location-section">
             <label className="city-autocomplete-label">Starting Location</label>
 
-            <GooglePlacePicker
-              value={originLocation}
-              placeholder="Search exact starting location..."
-              onSelect={setOriginLocation}
-            />
+            <div className="location-input-row">
+              <div className="exact-location-column">
+                <span className="location-field-label">Exact Location</span>
 
-            <input
-              type="text"
-              value={originCity}
-              onChange={(e) => setOriginCity(e.target.value)}
-              required
-              placeholder="City name, e.g. Colombo"
-              className="register-input-field"
-            />
+                <GooglePlacePicker
+                  value={originLocation}
+                  placeholder="Search bus stand / location..."
+                  onSelect={setOriginLocation}
+                />
+              </div>
+
+              <div className="city-name-column">
+                <span className="location-field-label">City Name</span>
+
+                <input
+                  type="text"
+                  value={originCity}
+                  onChange={(e) => setOriginCity(e.target.value)}
+                  required
+                  placeholder="e.g. Colombo"
+                  className="register-input-field"
+                />
+              </div>
+            </div>
           </div>
 
           <div className="middle-cities-section">
-            <label className="city-autocomplete-label">
-              Middle Route Stops
-            </label>
+            <label className="city-autocomplete-label">Route Waypoints</label>
 
-            <GooglePlacePicker
-              value={newMiddleLocation}
-              placeholder="Search exact middle stop..."
-              onSelect={setNewMiddleLocation}
-            />
+            <div className="middle-route-input">
+              <GooglePlacePicker
+                value={newMiddleLocation}
+                placeholder="Search a location to guide the route..."
+                onSelect={setNewMiddleLocation}
+              />
 
-            <input
-              type="text"
-              value={newMiddleCity}
-              onChange={(e) => setNewMiddleCity(e.target.value)}
-              placeholder="City name, e.g. Dambulla"
-              className="register-input-field"
-            />
+              <button
+                type="button"
+                onClick={handleAddMiddleCity}
+                disabled={!newMiddleLocation}
+                className="middle-city-add-btn"
+              >
+                Add Waypoint
+              </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={handleAddMiddleCity}
-              disabled={!newMiddleLocation || !newMiddleCity.trim()}
-              className="middle-city-add-btn"
-            >
-              Add Stop
-            </button>
-
-            {middleStops.length > 0 && (
+            {middleStops.length > 0 ? (
               <div className="middle-cities-list">
                 {middleStops.map((stop, index) => (
                   <div
@@ -664,29 +656,36 @@ export default function OwnerDashboardPanel({
                         display: "flex",
                         alignItems: "center",
                         gap: 10,
+                        minWidth: 0,
                       }}
                     >
                       <GripVertical size={14} color="#64748b" />
 
-                      <div>
+                      <div style={{ minWidth: 0 }}>
                         <div
                           style={{
                             fontSize: "0.85rem",
                             color: "#cbd5e1",
                             fontWeight: 600,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
                           }}
                         >
-                          {stop.cityName}
+                          {stop.location.placeName}
                         </div>
 
                         <div
                           style={{
-                            fontSize: "0.72rem",
+                            fontSize: "0.7rem",
                             color: "#64748b",
                             marginTop: 2,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
                           }}
                         >
-                          {stop.location.placeName}
+                          Route waypoint {index + 1}
                         </div>
                       </div>
                     </div>
@@ -701,11 +700,9 @@ export default function OwnerDashboardPanel({
                   </div>
                 ))}
               </div>
-            )}
-
-            {middleStops.length === 0 && (
+            ) : (
               <div className="middle-cities-empty">
-                No middle stops added yet.
+                No route waypoints added.
               </div>
             )}
           </div>
@@ -713,20 +710,30 @@ export default function OwnerDashboardPanel({
           <div className="location-section">
             <label className="city-autocomplete-label">Destination</label>
 
-            <GooglePlacePicker
-              value={destinationLocation}
-              placeholder="Search exact destination..."
-              onSelect={setDestinationLocation}
-            />
+            <div className="location-input-row">
+              <div className="exact-location-column">
+                <span className="location-field-label">Exact Location</span>
 
-            <input
-              type="text"
-              value={destinationCity}
-              onChange={(e) => setDestinationCity(e.target.value)}
-              required
-              placeholder="City name, e.g. Trincomalee"
-              className="register-input-field"
-            />
+                <GooglePlacePicker
+                  value={destinationLocation}
+                  placeholder="Search bus stand / location..."
+                  onSelect={setDestinationLocation}
+                />
+              </div>
+
+              <div className="city-name-column">
+                <span className="location-field-label">City Name</span>
+
+                <input
+                  type="text"
+                  value={destinationCity}
+                  onChange={(e) => setDestinationCity(e.target.value)}
+                  required
+                  placeholder="e.g. Trincomalee"
+                  className="register-input-field"
+                />
+              </div>
+            </div>
           </div>
 
           <button

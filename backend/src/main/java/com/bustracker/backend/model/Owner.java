@@ -21,11 +21,7 @@ public class Owner {
     private String email;
 
 
-    @OneToOne(
-            mappedBy = "owner",
-            cascade = {CascadeType.PERSIST, CascadeType.MERGE, CascadeType.REFRESH, CascadeType.DETACH},
-            fetch = FetchType.LAZY
-    )
+    @OneToOne(mappedBy = "owner", cascade = {CascadeType.PERSIST, CascadeType.MERGE, CascadeType.REFRESH, CascadeType.DETACH}, fetch = FetchType.LAZY)
     @JsonIgnore
     private Bus bus;
 

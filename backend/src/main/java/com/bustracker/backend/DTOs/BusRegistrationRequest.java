@@ -6,7 +6,6 @@ import java.util.List;
 
 @Data
 public class BusRegistrationRequest {
-
     private String plateNumber;
     private String routeNumber;
     private String busType;
@@ -21,7 +20,6 @@ public class BusRegistrationRequest {
     public static class RouteLocationRequest {
         private String placeId;
         private String placeName;
-        private String formattedAddress;
         private String cityName;
         private double latitude;
         private double longitude;

@@ -11,49 +11,43 @@ import java.util.List;
 public class TrackingService {
 
     private final BusRepository busRepository;
+    private final BusSimulationService simulationService;
 
-
-    public TrackingService(BusRepository busRepository) {
+    public TrackingService(BusRepository busRepository, BusSimulationService simulationService) {
         this.busRepository = busRepository;
+        this.simulationService = simulationService;
     }
 
-
     public TrackingResponse findClosestBus(double userLat, double userLng, String routeNumber) {
-
         List<Bus> activeBuses = busRepository.findByActiveTrue();
 
-
         Bus closestBus = null;
-
         double minDistance = Double.MAX_VALUE;
-
+        double closestSpeed = 30.0;
 
         for (Bus bus : activeBuses) {
+            if (routeNumber == null || routeNumber.isBlank() || (bus.getRouteNumber() != null && bus.getRouteNumber().equalsIgnoreCase(routeNumber))) {
+                var loc = simulationService.getLiveLocation(bus.getId());
+                double busLat = (loc != null && loc.latitude() != 0) ? loc.latitude() : (bus.getOriginLocation() != null ? bus.getOriginLocation().getLatitude() : 0.0);
+                double busLng = (loc != null && loc.longitude() != 0) ? loc.longitude() : (bus.getOriginLocation() != null ? bus.getOriginLocation().getLongitude() : 0.0);
 
-            if (bus.getRouteNumber() != null && bus.getRouteNumber().equalsIgnoreCase(routeNumber)) {
+                if (busLat != 0.0 || busLng != 0.0) {
+                    double distance = calculateDistance(userLat, userLng, busLat, busLng);
 
-                double distance = calculateDistance(userLat, userLng, bus.getLatitude(), bus.getLongitude());
-
-
-                if (distance < minDistance) {
-
-                    minDistance = distance;
-                    closestBus = bus;
+                    if (distance < minDistance) {
+                        minDistance = distance;
+                        closestBus = bus;
+                        closestSpeed = (loc != null && loc.speed() > 0) ? loc.speed() : 30.0;
+                    }
                 }
             }
         }
-
 
         if (closestBus == null) {
             return null;
         }
 
-
-        double speed = closestBus.getSpeed() > 0 ? closestBus.getSpeed() : 30.0;
-
-
-        double etaMinutes = (minDistance / speed) * 60.0;
-
+        double etaMinutes = (minDistance / closestSpeed) * 60.0;
 
         return new TrackingResponse(closestBus, Math.round(minDistance * 100.0) / 100.0, Math.round(etaMinutes * 100.0) / 100.0);
     }

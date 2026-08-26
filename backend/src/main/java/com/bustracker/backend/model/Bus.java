@@ -26,7 +26,6 @@ public class Bus {
     @Column(nullable = true)
     private String busType = "Standard";
 
-
     // Exact starting location + city label
     @Embedded
     @AttributeOverrides({
@@ -37,10 +36,6 @@ public class Bus {
             @AttributeOverride(
                     name = "placeName",
                     column = @Column(name = "origin_place_name")
-            ),
-            @AttributeOverride(
-                    name = "formattedAddress",
-                    column = @Column(name = "origin_formatted_address")
             ),
             @AttributeOverride(
                     name = "cityName",
@@ -57,7 +52,6 @@ public class Bus {
     })
     private RouteLocation originLocation;
 
-
     // Exact destination location + city label
     @Embedded
     @AttributeOverrides({
@@ -68,10 +62,6 @@ public class Bus {
             @AttributeOverride(
                     name = "placeName",
                     column = @Column(name = "destination_place_name")
-            ),
-            @AttributeOverride(
-                    name = "formattedAddress",
-                    column = @Column(name = "destination_formatted_address")
             ),
             @AttributeOverride(
                     name = "cityName",
@@ -88,35 +78,14 @@ public class Bus {
     })
     private RouteLocation destinationLocation;
 
-
-    // Intermediate route stops
     @ElementCollection
     @CollectionTable(
-            name = "bus_route_stops",
+            name = "bus_route_waypoints",
             joinColumns = @JoinColumn(name = "bus_id")
     )
-    private List<RouteStop> middleStops;
-
-
-    // Calculated road path
-    @ElementCollection
-    @CollectionTable(
-            name = "bus_route_path",
-            joinColumns = @JoinColumn(name = "bus_id")
-    )
-    private List<LatLng> path;
-
-
-    // Live tracking data
-    private double latitude;
-    private double longitude;
-    private double speed;
-    private double heading;
-
-    private String status = "ON_TIME";
+    private List<RouteWaypoint> waypoints;
 
     private boolean active;
-
 
     // Owner relationship
     @OneToOne

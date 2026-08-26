@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { loadGoogleMaps } from "../lib/loadGoogleMaps";
 import "./BusMap.css";
 
@@ -202,10 +202,17 @@ export default function BusMap({
     stopMarkersRef.current = [];
 
     if (selectedRoute && selectedRoute.path && selectedRoute.path.length > 0) {
-      const pathCoords = selectedRoute.path.map((p) => ({
-        lat: Number(p.latitude),
-        lng: Number(p.longitude),
-      }));
+      const pathCoords = selectedRoute.path
+        .map((p) => ({
+          lat:
+            typeof p.lat === "function" ? p.lat() : Number(p.latitude ?? p.lat),
+
+          lng:
+            typeof p.lng === "function"
+              ? p.lng()
+              : Number(p.longitude ?? p.lng),
+        }))
+        .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
 
       const polyline = new googleMaps.Polyline({
         path: pathCoords,
@@ -218,40 +225,61 @@ export default function BusMap({
 
       polylineRef.current = polyline;
 
-      // Render Stop Markers if available
-      if (selectedRoute.stopMarkers && selectedRoute.stopMarkers.length > 0) {
-        selectedRoute.stopMarkers.forEach((stop, idx) => {
-          let label = String(idx + 1);
-          if (stop.type === "origin") label = "A";
-          if (stop.type === "destination") label = "B";
-          if (stop.type === "waypoint") label = String(idx);
+      // Render Stop Markers (Only Origin and Destination - skip intermediate waypoints)
+      const validMarkers =
+        selectedRoute.stopMarkers && selectedRoute.stopMarkers.length > 0
+          ? selectedRoute.stopMarkers.filter(
+              (stop) => stop.type === "origin" || stop.type === "destination"
+            )
+          : pathCoords.length >= 2
+          ? [
+              {
+                lat: pathCoords[0].lat,
+                lng: pathCoords[0].lng,
+                name: "Origin",
+                type: "origin",
+              },
+              {
+                lat: pathCoords[pathCoords.length - 1].lat,
+                lng: pathCoords[pathCoords.length - 1].lng,
+                name: "Destination",
+                type: "destination",
+              },
+            ]
+          : [];
 
-          const marker = new googleMaps.Marker({
-            position: { lat: stop.lat, lng: stop.lng },
-            map: map,
-            title: stop.name,
-            icon: {
-              url: createStopIconDataUrl(stop.type, label),
-              scaledSize: new googleMaps.Size(28, 28),
-              anchor: new googleMaps.Point(14, 14),
-            },
-          });
+      validMarkers.forEach((stop) => {
+        const label = stop.type === "origin" ? "A" : "B";
 
-          marker.addListener("click", () => {
-            if (infoWindowRef.current) {
-              infoWindowRef.current.setContent(`
-                <div style="color: #0f172a; padding: 4px; font-family: sans-serif; font-size: 0.85rem;">
-                  <div style="font-weight: 700;">${stop.name}</div>
-                  <div style="font-size: 0.75rem; color: #64748b; text-transform: capitalize;">${stop.type} stop</div>
-                </div>
-              `);
-              infoWindowRef.current.open(map, marker);
-            }
-          });
-
-          stopMarkersRef.current.push(marker);
+        const marker = new googleMaps.Marker({
+          position: { lat: stop.lat, lng: stop.lng },
+          map: map,
+          title: stop.name,
+          icon: {
+            url: createStopIconDataUrl(stop.type, label),
+            scaledSize: new googleMaps.Size(28, 28),
+            anchor: new googleMaps.Point(14, 14),
+          },
         });
-      }
+
+        marker.addListener("click", () => {
+          if (infoWindowRef.current) {
+            infoWindowRef.current.setContent(`
+              <div style="color: #0f172a; padding: 6px 10px; font-family: sans-serif; font-size: 0.85rem;">
+                <div style="font-weight: 700;">${stop.name}</div>
+                <div style="font-size: 0.75rem; color: #64748b; text-transform: capitalize; margin-top: 2px;">${
+                  stop.type === "origin"
+                    ? "Starting Location"
+                    : "Destination Location"
+                }</div>
+              </div>
+            `);
+            infoWindowRef.current.open(map, marker);
+          }
+        });
+
+        stopMarkersRef.current.push(marker);
+      });
 
       // Fit bounds
       const bounds = new googleMaps.LatLngBounds();
@@ -351,7 +379,7 @@ export default function BusMap({
       };
       const isClosest = bus.id === closestBusId;
       const routeColor =
-        selectedRoute && selectedRoute.id === bus.routeId
+        selectedRoute && selectedRoute.id === bus.id
           ? selectedRoute.color
           : "#64748b";
 

@@ -46,7 +46,7 @@ export default function GooglePlacePicker({
             const place = event.placePrediction.toPlace();
 
             await place.fetchFields({
-              fields: ["id", "displayName", "formattedAddress", "location"],
+              fields: ["id", "displayName", "location"],
             });
 
             if (!place.location) {
@@ -57,7 +57,6 @@ export default function GooglePlacePicker({
             const location = {
               placeId: place.id || "",
               placeName: place.displayName || "",
-              formattedAddress: place.formattedAddress || "",
               latitude: place.location.lat(),
               longitude: place.location.lng(),
             };

@@ -61,11 +61,6 @@ export default function OwnerDashboardPage() {
       return;
     }
 
-    setRouteStats((prev) => ({
-      ...prev,
-      loading: true,
-    }));
-
     const stopCoords = stops
       .filter(
         (stop) =>
@@ -89,182 +84,146 @@ export default function OwnerDashboardPage() {
       return;
     }
 
+    setRouteStats({
+      distance: null,
+      duration: null,
+      loading: true,
+    });
+
+    const stopMarkers = stopCoords.map((stop, index) => ({
+      lat: stop.latitude,
+      lng: stop.longitude,
+      name: stop.name,
+      type:
+        index === 0
+          ? "origin"
+          : index === stopCoords.length - 1
+          ? "destination"
+          : "intermediate",
+    }));
+
     loadGoogleMaps()
       .then(async (googleMaps) => {
         if (!isMounted) return;
 
-        const stopMarkers = [
-          {
+        try {
+          const { Route: GoogleRoute } = await googleMaps.importLibrary(
+            "routes"
+          );
+
+          const origin = {
             lat: stopCoords[0].latitude,
             lng: stopCoords[0].longitude,
-            name: stopCoords[0].name,
-            type: "origin",
-          },
-          {
+          };
+
+          const destination = {
             lat: stopCoords[stopCoords.length - 1].latitude,
             lng: stopCoords[stopCoords.length - 1].longitude,
-            name: stopCoords[stopCoords.length - 1].name,
-            type: "destination",
-          },
-        ];
+          };
 
-        const directionsService = new googleMaps.DirectionsService();
+          const intermediates = stopCoords.slice(1, -1).map((stop) => ({
+            location: {
+              lat: stop.latitude,
+              lng: stop.longitude,
+            },
+            via: true,
+          }));
 
-        const origin = new googleMaps.LatLng(
-          stopCoords[0].latitude,
-          stopCoords[0].longitude
-        );
-
-        const destination = new googleMaps.LatLng(
-          stopCoords[stopCoords.length - 1].latitude,
-          stopCoords[stopCoords.length - 1].longitude
-        );
-
-        const waypoints = stopCoords.slice(1, -1).map((stop) => ({
-          location: new googleMaps.LatLng(stop.latitude, stop.longitude),
-          stopover: true,
-        }));
-
-        directionsService.route(
-          {
+          const request = {
             origin,
             destination,
-            waypoints,
-            travelMode: googleMaps.TravelMode.DRIVING,
-          },
-          async (result, status) => {
-            if (!isMounted) return;
+            intermediates,
+            travelMode: "DRIVING",
+            fields: ["path", "distanceMeters", "durationMillis"],
+            polylineQuality: "HIGH_QUALITY",
+            optimizeWaypointOrder: false,
+          };
 
-            if (
-              status === "OK" &&
-              result &&
-              result.routes &&
-              result.routes[0]
-            ) {
-              const route = result.routes[0];
+          const result = await GoogleRoute.computeRoutes(request);
 
-              const overviewPath = route.overview_path.map((point) => ({
-                latitude: point.lat(),
-                longitude: point.lng(),
-              }));
-
-              let totalMeters = 0;
-              let totalSeconds = 0;
-
-              route.legs.forEach((leg) => {
-                totalMeters += leg.distance?.value || 0;
-                totalSeconds += leg.duration?.value || 0;
-              });
-
-              const distanceKm = (totalMeters / 1000).toFixed(1) + " km";
-
-              const hrs = Math.floor(totalSeconds / 3600);
-              const mins = Math.round((totalSeconds % 3600) / 60);
-
-              const durationText =
-                hrs > 0 ? `${hrs}h ${mins}m` : `${mins} mins`;
-
-              setPreviewRoute({
-                id: "preview-route",
-                name: `${originCity} → ${destinationCity}`,
-                color: "#3b82f6",
-                path: overviewPath,
-                stopMarkers,
-              });
-
-              setRouteStats({
-                distance: distanceKm,
-                duration: durationText,
-                loading: false,
-              });
-            } else {
-              console.warn(
-                "Google Directions API failed:",
-                status,
-                "Using OSRM fallback..."
-              );
-
-              try {
-                const osrmWaypoints = stopCoords
-                  .map((stop) => `${stop.longitude},${stop.latitude}`)
-                  .join(";");
-
-                const osrmUrl =
-                  `https://router.project-osrm.org/route/v1/driving/` +
-                  `${osrmWaypoints}?overview=full&geometries=geojson`;
-
-                const response = await fetch(osrmUrl);
-                const data = await response.json();
-
-                if (data && data.routes && data.routes[0]) {
-                  const route = data.routes[0];
-
-                  const roadPath = route.geometry.coordinates.map((coord) => ({
-                    latitude: coord[1],
-                    longitude: coord[0],
-                  }));
-
-                  const distanceKm = (route.distance / 1000).toFixed(1) + " km";
-
-                  const hrs = Math.floor(route.duration / 3600);
-
-                  const mins = Math.round((route.duration % 3600) / 60);
-
-                  const durationText =
-                    hrs > 0 ? `${hrs}h ${mins}m` : `${mins} mins`;
-
-                  setPreviewRoute({
-                    id: "preview-route",
-                    name: `${originCity} → ${destinationCity}`,
-                    color: "#3b82f6",
-                    path: roadPath,
-                    stopMarkers,
-                  });
-
-                  setRouteStats({
-                    distance: distanceKm,
-                    duration: durationText,
-                    loading: false,
-                  });
-
-                  return;
-                }
-              } catch (error) {
-                console.error("OSRM route fetch failed:", error);
-              }
-
-              // Final fallback:
-              // connect the exact selected locations directly.
-              setPreviewRoute({
-                id: "preview-route",
-                name: `${originCity} → ${destinationCity}`,
-                color: "#3b82f6",
-                path: stopCoords.map((stop) => ({
-                  latitude: stop.latitude,
-                  longitude: stop.longitude,
-                })),
-                stopMarkers,
-              });
-
-              setRouteStats({
-                distance: null,
-                duration: null,
-                loading: false,
-              });
-            }
+          if (!result.routes || result.routes.length === 0) {
+            throw new Error("Google Routes returned no route.");
           }
-        );
-      })
-      .catch((error) => {
-        console.warn("Google Maps SDK error for path preview:", error);
 
-        if (isMounted) {
+          const route = result.routes[0];
+
+          const roadPath = (route.path || []).map((point) => ({
+            latitude: point.lat,
+            longitude: point.lng,
+          }));
+
+          if (roadPath.length < 2) {
+            throw new Error("Google Routes returned an empty road path.");
+          }
+
+          const totalMeters = route.distanceMeters || 0;
+          const totalSeconds = Math.round((route.durationMillis || 0) / 1000);
+
+          const distanceKm = (totalMeters / 1000).toFixed(1) + " km";
+
+          const hours = Math.floor(totalSeconds / 3600);
+          const minutes = Math.round((totalSeconds % 3600) / 60);
+
+          const durationText =
+            hours > 0 ? `${hours}h ${minutes}m` : `${minutes} mins`;
+
+          if (!isMounted) return;
+
+          setPreviewRoute({
+            id: "preview-route",
+            name: `${originCity} → ${destinationCity}`,
+            color: "#3b82f6",
+            path: roadPath,
+            stopMarkers,
+          });
+
+          setRouteStats({
+            distance: distanceKm,
+            duration: durationText,
+            loading: false,
+          });
+        } catch (error) {
+          console.error("Google Routes calculation failed:", error);
+
+          if (!isMounted) return;
+
+          /*
+           * Final fallback:
+           * Show the selected points so the map
+           * does not become completely empty.
+           *
+           * This is NOT a road route.
+           */
+          setPreviewRoute({
+            id: "preview-route",
+            name: `${originCity} → ${destinationCity}`,
+            color: "#3b82f6",
+            path: stopCoords.map((stop) => ({
+              latitude: stop.latitude,
+              longitude: stop.longitude,
+            })),
+            stopMarkers,
+          });
+
           setRouteStats({
             distance: null,
             duration: null,
             loading: false,
           });
         }
+      })
+      .catch((error) => {
+        console.error("Google Maps / Routes library failed:", error);
+
+        if (!isMounted) return;
+
+        setPreviewRoute(null);
+
+        setRouteStats({
+          distance: null,
+          duration: null,
+          loading: false,
+        });
       });
 
     return () => {

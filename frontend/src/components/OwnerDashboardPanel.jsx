@@ -13,7 +13,6 @@ import {
 import { auth } from "../lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import FirebaseAuth from "./FirebaseAuth";
-import { loadGoogleMaps } from "../lib/loadGoogleMaps";
 import GooglePlacePicker from "./GooglePlacePicker";
 import "./OwnerDashboardPanel.css";
 
@@ -58,12 +57,39 @@ export default function OwnerDashboardPanel({
   const dragItem = useRef();
   const dragOverItem = useRef();
 
-  // Load Google Maps SDK
-  useEffect(() => {
-    loadGoogleMaps().catch((err) =>
-      console.warn("Google Maps load error:", err)
-    );
-  }, []);
+  const useTestRoute = () => {
+    const origin = {
+      placeId: "test-origin",
+      placeName: "Colombo Fort",
+      cityName: "Colombo",
+      latitude: 6.9334231,
+      longitude: 79.8530151,
+    };
+
+    const waypoint = {
+      placeId: "test-waypoint",
+      placeName: "Kadawatha",
+      cityName: "Kadawatha",
+      latitude: 7.003923,
+      longitude: 79.9546032,
+    };
+
+    const destination = {
+      placeId: "test-destination",
+      placeName: "Kandy",
+      cityName: "Kandy",
+      latitude: 7.2905715,
+      longitude: 80.6337262,
+    };
+
+    setPlateNumber("NB-1234");
+    setRouteNumber("01");
+    setOriginCity("Colombo");
+    setDestinationCity("Kandy");
+    setOriginLocation(origin);
+    setDestinationLocation(destination);
+    setMiddleStops([{ location: waypoint }]);
+  };
 
   // Notify parent of path changes for real-time map preview
   useEffect(() => {
@@ -131,8 +157,15 @@ export default function OwnerDashboardPanel({
         const data = await res.json();
         setRegisteredBus(data);
         setIsSharing(data.active);
-        if (onRegistered) onRegistered(data);
+
+        if (onRegistered) {
+          onRegistered(data);
+        }
+      } else if (res.status === 404) {
+        // No bus registered yet. This is a normal state.
+        setRegisteredBus(null);
       } else {
+        console.warn("Failed to load owner bus:", res.status);
         setRegisteredBus(null);
       }
     } catch (err) {
@@ -259,13 +292,17 @@ export default function OwnerDashboardPanel({
           originLocation,
           destinationLocation,
 
-          middleStops: middleStops.map((stop) => ({
-            placeId: stop.location.placeId,
-            placeName: stop.location.placeName,
-            formattedAddress: stop.location.formattedAddress,
-            latitude: stop.location.latitude,
-            longitude: stop.location.longitude,
-          })),
+          middleStops: middleStops.map((stop) => {
+            const loc = stop.location || stop;
+
+            return {
+              placeId: loc.placeId || "",
+              placeName: loc.placeName || "",
+              cityName: loc.cityName || "",
+              latitude: loc.latitude,
+              longitude: loc.longitude,
+            };
+          }),
         }),
       });
       const data = await res.json();
@@ -672,7 +709,9 @@ export default function OwnerDashboardPanel({
                             whiteSpace: "nowrap",
                           }}
                         >
-                          {stop.location.placeName}
+                          {stop.location?.placeName ||
+                            stop.location?.cityName ||
+                            `Waypoint ${index + 1}`}
                         </div>
 
                         <div
@@ -763,6 +802,26 @@ export default function OwnerDashboardPanel({
               </>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={useTestRoute}
+            style={{
+              width: "100%",
+              marginTop: "8px",
+              padding: "0.6rem",
+              borderRadius: "8px",
+              border: "1px dashed rgba(59, 130, 246, 0.4)",
+              background: "rgba(59, 130, 246, 0.08)",
+              color: "#60a5fa",
+              fontSize: "0.8rem",
+              fontWeight: 600,
+              cursor: "pointer",
+              transition: "all 0.2s ease",
+            }}
+          >
+            ⚡ Auto-Fill Test Route (Colombo → Kadawatha → Kandy)
+          </button>
         </form>
       )}
 
@@ -774,8 +833,8 @@ export default function OwnerDashboardPanel({
               <h4 className="modal-title">Confirm Permanent Deletion</h4>
             </div>
             <p className="modal-body-text">
-              This will permanently remove your bus from the system, stop all
-              live tracking, and delete the route. This action cannot be undone.
+              This will permanently remove your bus from the system and stop all
+              live tracking. This action cannot be undone.
             </p>
             <div className="modal-actions-row">
               <button

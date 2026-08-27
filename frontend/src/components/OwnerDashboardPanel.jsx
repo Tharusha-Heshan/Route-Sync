@@ -13,7 +13,7 @@ import {
 import { auth } from "../lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import FirebaseAuth from "./FirebaseAuth";
-import GooglePlacePicker from "./GooglePlacePicker";
+import NominatimPlacePicker from "./NominatimPlacePicker";
 import "./OwnerDashboardPanel.css";
 
 export default function OwnerDashboardPanel({
@@ -31,6 +31,7 @@ export default function OwnerDashboardPanel({
   const [isSharing, setIsSharing] = useState(false);
   const [currentPos, setCurrentPos] = useState(null);
   const [gpsError, setGpsError] = useState(null);
+
   const watchIdRef = useRef(null);
   const postIntervalRef = useRef(null);
 
@@ -44,19 +45,24 @@ export default function OwnerDashboardPanel({
 
   const [destinationCity, setDestinationCity] = useState("");
   const [destinationLocation, setDestinationLocation] = useState(null);
+
   const [plateNumber, setPlateNumber] = useState("");
   const [routeNumber, setRouteNumber] = useState("");
   const [registering, setRegistering] = useState(false);
 
-  // Dynamic Middle Cities State
+  // Custom route waypoints
   const [middleStops, setMiddleStops] = useState([]);
-
   const [newMiddleLocation, setNewMiddleLocation] = useState(null);
 
-  // Drag and Drop Refs for list reordering
-  const dragItem = useRef();
-  const dragOverItem = useRef();
+  // Drag and drop refs
+  const dragItem = useRef(null);
+  const dragOverItem = useRef(null);
 
+  /*
+   * -------------------------------------------------
+   * TEST ROUTE
+   * -------------------------------------------------
+   */
   const useTestRoute = () => {
     const origin = {
       placeId: "test-origin",
@@ -84,31 +90,54 @@ export default function OwnerDashboardPanel({
 
     setPlateNumber("NB-1234");
     setRouteNumber("01");
+
     setOriginCity("Colombo");
     setDestinationCity("Kandy");
+
     setOriginLocation(origin);
     setDestinationLocation(destination);
-    setMiddleStops([{ location: waypoint }]);
+
+    setMiddleStops([
+      {
+        location: waypoint,
+      },
+    ]);
   };
 
-  // Notify parent of path changes for real-time map preview
+  /*
+   * -------------------------------------------------
+   * SEND ROUTE DEFINITION TO PARENT
+   * -------------------------------------------------
+   *
+   * This does NOT generate or save a route.
+   *
+   * It only sends:
+   *
+   * origin
+   * waypoint(s)
+   * destination
+   *
+   * to OwnerDashboardPage.
+   */
   useEffect(() => {
-    if (!onPathChange) return;
+    if (!onPathChange) {
+      return;
+    }
 
     const stops = [
       originLocation
         ? {
             ...originLocation,
-            cityName: originCity,
+            cityName: originCity || originLocation.cityName || "",
           }
         : null,
 
-      ...middleStops.map((stop) => stop.location),
+      ...middleStops.map((stop) => stop.location).filter(Boolean),
 
       destinationLocation
         ? {
             ...destinationLocation,
-            cityName: destinationCity,
+            cityName: destinationCity || destinationLocation.cityName || "",
           }
         : null,
     ].filter(Boolean);
@@ -125,36 +154,55 @@ export default function OwnerDashboardPanel({
     });
   }, [
     originCity,
-    originLocation,
-    middleStops,
     destinationCity,
+    originLocation,
     destinationLocation,
+    middleStops,
     plateNumber,
     routeNumber,
     onPathChange,
   ]);
 
+  /*
+   * -------------------------------------------------
+   * AUTHENTICATION
+   * -------------------------------------------------
+   */
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
+
       if (currentUser) {
         await loadMyBus(currentUser);
       }
+
       setAuthLoading(false);
     });
+
     return () => unsub();
   }, []);
 
+  /*
+   * -------------------------------------------------
+   * LOAD OWNER BUS
+   * -------------------------------------------------
+   */
   const loadMyBus = async (currentUser) => {
     setLoading(true);
     setError(null);
+
     try {
       const token = await currentUser.getIdToken();
+
       const res = await fetch("/api/buses/my-bus", {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
       });
+
       if (res.ok) {
         const data = await res.json();
+
         setRegisteredBus(data);
         setIsSharing(data.active);
 
@@ -162,10 +210,11 @@ export default function OwnerDashboardPanel({
           onRegistered(data);
         }
       } else if (res.status === 404) {
-        // No bus registered yet. This is a normal state.
+        // Normal state, owner has no bus yet.
         setRegisteredBus(null);
       } else {
         console.warn("Failed to load owner bus:", res.status);
+
         setRegisteredBus(null);
       }
     } catch (err) {
@@ -176,12 +225,19 @@ export default function OwnerDashboardPanel({
     }
   };
 
+  /*
+   * -------------------------------------------------
+   * GPS
+   * -------------------------------------------------
+   */
   useEffect(() => {
     if (!registeredBus || !registeredBus.active) {
       stopGps();
       return;
     }
+
     startGps();
+
     return () => stopGps();
   }, [registeredBus]);
 
@@ -190,41 +246,68 @@ export default function OwnerDashboardPanel({
       setGpsError("Geolocation not supported.");
       return;
     }
+
     const id = navigator.geolocation.watchPosition(
       (pos) => {
-        setCurrentPos({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setCurrentPos({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        });
+
         setGpsError(null);
         setIsSharing(true);
       },
       (err) => {
         let msg = "Position unavailable.";
-        if (err.code === 1) msg = "Location permission denied.";
-        else if (err.code === 3) msg = "Location timeout - retrying...";
+
+        if (err.code === 1) {
+          msg = "Location permission denied.";
+        } else if (err.code === 3) {
+          msg = "Location timeout - retrying...";
+        }
+
         setGpsError(msg);
         setIsSharing(false);
       },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 2000 }
+      {
+        enableHighAccuracy: true,
+        timeout: 8000,
+        maximumAge: 2000,
+      }
     );
+
     watchIdRef.current = id;
   };
 
   const stopGps = () => {
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
+
       watchIdRef.current = null;
     }
+
     if (postIntervalRef.current) {
       clearInterval(postIntervalRef.current);
       postIntervalRef.current = null;
     }
+
     setIsSharing(false);
   };
 
+  /*
+   * -------------------------------------------------
+   * LIVE LOCATION POST
+   * -------------------------------------------------
+   */
   const postLocation = useCallback(
     async (lat, lng) => {
-      if (!registeredBus || !user || !isSharing) return;
+      if (!registeredBus || !user || !isSharing) {
+        return;
+      }
+
       try {
         const token = await user.getIdToken();
+
         await fetch(`/api/buses/${registeredBus.busId}/location`, {
           method: "POST",
           headers: {
@@ -246,21 +329,33 @@ export default function OwnerDashboardPanel({
   );
 
   useEffect(() => {
-    if (!isSharing || !currentPos) return;
+    if (!isSharing || !currentPos) {
+      return;
+    }
+
     postLocation(currentPos.lat, currentPos.lng);
+
     const iv = setInterval(
       () => postLocation(currentPos.lat, currentPos.lng),
       3000
     );
+
     postIntervalRef.current = iv;
+
     return () => {
       clearInterval(iv);
       postIntervalRef.current = null;
     };
   }, [isSharing, currentPos?.lat, currentPos?.lng, postLocation]);
 
+  /*
+   * -------------------------------------------------
+   * REGISTER BUS
+   * -------------------------------------------------
+   */
   const handleRegister = async (e) => {
     e.preventDefault();
+
     if (
       !plateNumber ||
       !routeNumber ||
@@ -272,10 +367,13 @@ export default function OwnerDashboardPanel({
     ) {
       return;
     }
+
     setRegistering(true);
     setError(null);
+
     try {
       const token = await user.getIdToken();
+
       const res = await fetch("/api/buses/register", {
         method: "POST",
         headers: {
@@ -285,13 +383,17 @@ export default function OwnerDashboardPanel({
         body: JSON.stringify({
           plateNumber,
           routeNumber,
-
           originCity,
           destinationCity,
 
           originLocation,
           destinationLocation,
 
+          /*
+           * Save only the waypoint definitions.
+           *
+           * No generated road path is sent.
+           */
           middleStops: middleStops.map((stop) => {
             const loc = stop.location || stop;
 
@@ -305,28 +407,45 @@ export default function OwnerDashboardPanel({
           }),
         }),
       });
+
       const data = await res.json();
+
       if (res.ok) {
         setRegisteredBus(data);
         setIsSharing(true);
-        if (onRegistered) onRegistered(data);
+
+        if (onRegistered) {
+          onRegistered(data);
+        }
       } else {
         setError(data.error || "Registration failed. Please try again.");
       }
     } catch (err) {
+      console.error("Bus registration failed:", err);
+
       setError("Network error. Check your connection.");
     } finally {
       setRegistering(false);
     }
   };
 
+  /*
+   * -------------------------------------------------
+   * TOGGLE ACTIVE
+   * -------------------------------------------------
+   */
   const handleToggleActive = async () => {
-    if (!registeredBus || !user || isToggling) return;
+    if (!registeredBus || !user || isToggling) {
+      return;
+    }
+
     setIsToggling(true);
+
     const nextState = !isSharing;
 
     try {
       const token = await user.getIdToken();
+
       const res = await fetch(
         `/api/buses/${registeredBus.busId}/toggle-active`,
         {
@@ -335,12 +454,18 @@ export default function OwnerDashboardPanel({
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ active: nextState }),
+          body: JSON.stringify({
+            active: nextState,
+          }),
         }
       );
 
       if (res.ok) {
-        setRegisteredBus((prev) => ({ ...prev, active: nextState }));
+        setRegisteredBus((prev) => ({
+          ...prev,
+          active: nextState,
+        }));
+
         if (nextState) {
           startGps();
         } else {
@@ -356,12 +481,21 @@ export default function OwnerDashboardPanel({
     }
   };
 
+  /*
+   * -------------------------------------------------
+   * DELETE BUS
+   * -------------------------------------------------
+   */
   const handleDeleteBus = async () => {
-    if (!registeredBus || !user) return;
+    if (!registeredBus || !user) {
+      return;
+    }
 
     setIsDeleting(true);
+
     try {
       const token = await user.getIdToken();
+
       const res = await fetch(`/api/buses/${registeredBus.busId}`, {
         method: "DELETE",
         headers: {
@@ -372,10 +506,13 @@ export default function OwnerDashboardPanel({
 
       if (res.ok) {
         stopGps();
+
         setRegisteredBus(null);
         setShowDeleteModal(false);
+
         setPlateNumber("");
         setRouteNumber("");
+
         setOriginCity("");
         setOriginLocation(null);
 
@@ -383,8 +520,9 @@ export default function OwnerDashboardPanel({
         setDestinationLocation(null);
 
         setMiddleStops([]);
-
         setNewMiddleLocation(null);
+
+        setError(null);
 
         if (onDataDeleted) {
           onDataDeleted();
@@ -403,7 +541,11 @@ export default function OwnerDashboardPanel({
     }
   };
 
-  // Drag and Drop Helpers
+  /*
+   * -------------------------------------------------
+   * DRAG & DROP
+   * -------------------------------------------------
+   */
   const handleDragStart = (e, index) => {
     dragItem.current = index;
   };
@@ -413,24 +555,33 @@ export default function OwnerDashboardPanel({
   };
 
   const handleDrop = () => {
-    if (dragItem.current !== null && dragOverItem.current !== null) {
-      const copyListItems = [...middleStops];
-
-      const dragItemContent = copyListItems[dragItem.current];
-
-      copyListItems.splice(dragItem.current, 1);
-
-      copyListItems.splice(dragOverItem.current, 0, dragItemContent);
-
-      dragItem.current = null;
-      dragOverItem.current = null;
-
-      setMiddleStops(copyListItems);
+    if (dragItem.current === null || dragOverItem.current === null) {
+      return;
     }
+
+    const copyListItems = [...middleStops];
+
+    const dragItemContent = copyListItems[dragItem.current];
+
+    copyListItems.splice(dragItem.current, 1);
+
+    copyListItems.splice(dragOverItem.current, 0, dragItemContent);
+
+    dragItem.current = null;
+    dragOverItem.current = null;
+
+    setMiddleStops(copyListItems);
   };
 
+  /*
+   * -------------------------------------------------
+   * ADD WAYPOINT
+   * -------------------------------------------------
+   */
   const handleAddMiddleCity = () => {
-    if (!newMiddleLocation) return;
+    if (!newMiddleLocation) {
+      return;
+    }
 
     setMiddleStops((prev) => [
       ...prev,
@@ -443,15 +594,19 @@ export default function OwnerDashboardPanel({
   };
 
   const removeMiddleCity = (index) => {
-    const updated = middleStops.filter((_, i) => i !== index);
-
-    setMiddleStops(updated);
+    setMiddleStops((prev) => prev.filter((_, i) => i !== index));
   };
 
+  /*
+   * -------------------------------------------------
+   * LOADING
+   * -------------------------------------------------
+   */
   if (authLoading) {
     return (
       <div className="owner-panel-loading-state">
         <RefreshCw size={28} className="owner-panel-loading-spinner" />
+
         <p className="owner-panel-loading-text">Loading secure portal...</p>
       </div>
     );
@@ -465,6 +620,7 @@ export default function OwnerDashboardPanel({
     return (
       <div className="owner-panel-loading-state">
         <RefreshCw size={28} className="owner-panel-loading-spinner" />
+
         <p className="owner-panel-loading-text">
           Fetching your vehicle profile...
         </p>
@@ -474,24 +630,37 @@ export default function OwnerDashboardPanel({
 
   const displayName = user.displayName || user.email?.split("@")[0] || "Owner";
 
+  /*
+   * -------------------------------------------------
+   * RENDER
+   * -------------------------------------------------
+   */
   return (
     <div className="owner-panel-container">
+      {/* Owner Header */}
       <div className="owner-user-header">
         <div>
           <div className="owner-user-welcome">Welcome back 👋</div>
+
           <div className="owner-user-name">{displayName}</div>
+
           <div className="owner-user-email">{user.email}</div>
         </div>
+
         <button
           onClick={() => signOut(auth)}
           title="Sign out"
           className="owner-signout-btn"
         >
-          <LogOut size={14} /> Sign Out
+          <LogOut size={14} />
+          Sign Out
         </button>
       </div>
 
       {registeredBus ? (
+        /* =================================================
+           REGISTERED BUS
+           ================================================= */
         <div className="owner-card-panel">
           <div className="owner-bus-card-header">
             <div
@@ -501,10 +670,13 @@ export default function OwnerDashboardPanel({
             >
               <Bus size={22} color={isSharing ? "#10b981" : "#f59e0b"} />
             </div>
+
             <div>
               <div className="owner-bus-card-title">Your Registered Bus</div>
+
               <div className="owner-bus-card-id">ID: {registeredBus.busId}</div>
             </div>
+
             <span
               className={`owner-bus-status-tag ${isSharing ? "live" : "idle"}`}
             >
@@ -514,11 +686,13 @@ export default function OwnerDashboardPanel({
 
           <div className="owner-bus-details-table">
             <Row label="Plate Number" value={registeredBus.plateNumber} />
+
             <Row
               label="Route Number"
               value={registeredBus.routeNumber || "—"}
               valueColor="#f59e0b"
             />
+
             <Row
               label="Route"
               value={`${registeredBus.originCity || "-"} → ${
@@ -526,6 +700,7 @@ export default function OwnerDashboardPanel({
               }`}
               valueColor="#3b82f6"
             />
+
             {currentPos && (
               <Row
                 label="Current Position"
@@ -539,7 +714,8 @@ export default function OwnerDashboardPanel({
 
           {gpsError && (
             <div className="owner-gps-error">
-              <X size={14} /> {gpsError}
+              <X size={14} />
+              {gpsError}
             </div>
           )}
 
@@ -558,53 +734,73 @@ export default function OwnerDashboardPanel({
               <>
                 <RefreshCw
                   size={16}
-                  style={{ animation: "spin 1s linear infinite" }}
-                />{" "}
+                  style={{
+                    animation: "spin 1s linear infinite",
+                  }}
+                />
                 Updating status...
               </>
             ) : isSharing ? (
               <>
-                <EyeOff size={16} /> Stop Location Sharing
+                <EyeOff size={16} />
+                Stop Location Sharing
               </>
             ) : (
               <>
-                <Radio size={16} /> Resume Location Sharing
+                <Radio size={16} />
+                Resume Location Sharing
               </>
             )}
           </button>
 
-          <div style={{ textAlign: "center" }}>
+          <div
+            style={{
+              textAlign: "center",
+            }}
+          >
             <button
               onClick={() => setShowDeleteModal(true)}
               className="owner-delete-trigger-btn"
             >
-              <Trash2 size={12} /> Deregister & Delete Bus
+              <Trash2 size={12} />
+              Deregister & Delete Bus
             </button>
           </div>
         </div>
       ) : (
+        /* =================================================
+           REGISTRATION FORM
+           ================================================= */
         <form onSubmit={handleRegister} className="owner-card-panel">
           <div className="register-form-header">
             <div className="register-form-icon-box">
               <Bus size={20} color="#3b82f6" />
             </div>
+
             <div>
               <div className="register-form-title">Register Your Bus</div>
+
               <div className="register-form-subtitle">
-                Start broadcasting your route to passengers
+                Start broadcasting your custom route to passengers
               </div>
             </div>
           </div>
 
           {error && (
             <div className="owner-gps-error">
-              <X size={14} /> {error}
+              <X size={14} />
+              {error}
             </div>
           )}
+
+          {/* =============================================
+              BASIC BUS INFORMATION
+             ============================================= */}
 
           <div className="register-grid-2col">
             <div className="register-col-item">
               <label className="city-autocomplete-label">Plate Number</label>
+
               <input
                 type="text"
                 value={plateNumber}
@@ -614,8 +810,10 @@ export default function OwnerDashboardPanel({
                 className="register-input-field"
               />
             </div>
+
             <div className="register-col-item">
               <label className="city-autocomplete-label">Route Number</label>
+
               <input
                 type="text"
                 value={routeNumber}
@@ -627,6 +825,10 @@ export default function OwnerDashboardPanel({
             </div>
           </div>
 
+          {/* =============================================
+              ORIGIN
+             ============================================= */}
+
           <div className="location-section">
             <label className="city-autocomplete-label">Starting Location</label>
 
@@ -634,10 +836,16 @@ export default function OwnerDashboardPanel({
               <div className="exact-location-column">
                 <span className="location-field-label">Exact Location</span>
 
-                <GooglePlacePicker
+                <NominatimPlacePicker
                   value={originLocation}
                   placeholder="Search bus stand / location..."
-                  onSelect={setOriginLocation}
+                  onSelect={(location) => {
+                    setOriginLocation(location);
+
+                    if (location.cityName) {
+                      setOriginCity(location.cityName);
+                    }
+                  }}
                 />
               </div>
 
@@ -656,11 +864,15 @@ export default function OwnerDashboardPanel({
             </div>
           </div>
 
+          {/* =============================================
+              WAYPOINTS
+             ============================================= */}
+
           <div className="middle-cities-section">
             <label className="city-autocomplete-label">Route Waypoints</label>
 
             <div className="middle-route-input">
-              <GooglePlacePicker
+              <NominatimPlacePicker
                 value={newMiddleLocation}
                 placeholder="Search a location to guide the route..."
                 onSelect={setNewMiddleLocation}
@@ -698,7 +910,11 @@ export default function OwnerDashboardPanel({
                     >
                       <GripVertical size={14} color="#64748b" />
 
-                      <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          minWidth: 0,
+                        }}
+                      >
                         <div
                           style={{
                             fontSize: "0.85rem",
@@ -746,6 +962,10 @@ export default function OwnerDashboardPanel({
             )}
           </div>
 
+          {/* =============================================
+              DESTINATION
+             ============================================= */}
+
           <div className="location-section">
             <label className="city-autocomplete-label">Destination</label>
 
@@ -753,10 +973,16 @@ export default function OwnerDashboardPanel({
               <div className="exact-location-column">
                 <span className="location-field-label">Exact Location</span>
 
-                <GooglePlacePicker
+                <NominatimPlacePicker
                   value={destinationLocation}
                   placeholder="Search bus stand / location..."
-                  onSelect={setDestinationLocation}
+                  onSelect={(location) => {
+                    setDestinationLocation(location);
+
+                    if (location.cityName) {
+                      setDestinationCity(location.cityName);
+                    }
+                  }}
                 />
               </div>
 
@@ -768,12 +994,16 @@ export default function OwnerDashboardPanel({
                   value={destinationCity}
                   onChange={(e) => setDestinationCity(e.target.value)}
                   required
-                  placeholder="e.g. Trincomalee"
+                  placeholder="e.g. Kandy"
                   className="register-input-field"
                 />
               </div>
             </div>
           </div>
+
+          {/* =============================================
+              REGISTER
+             ============================================= */}
 
           <button
             type="submit"
@@ -792,16 +1022,23 @@ export default function OwnerDashboardPanel({
               <>
                 <RefreshCw
                   size={16}
-                  style={{ animation: "spin 1s linear infinite" }}
-                />{" "}
+                  style={{
+                    animation: "spin 1s linear infinite",
+                  }}
+                />
                 Registering...
               </>
             ) : (
               <>
-                <Radio size={16} /> Register Bus & Start Route
+                <Radio size={16} />
+                Register Bus & Start Route
               </>
             )}
           </button>
+
+          {/* =============================================
+              TEST ROUTE
+             ============================================= */}
 
           <button
             type="button"
@@ -825,17 +1062,24 @@ export default function OwnerDashboardPanel({
         </form>
       )}
 
+      {/* =================================================
+          DELETE MODAL
+          ================================================= */}
+
       {showDeleteModal && (
         <div className="modal-overlay">
           <div className="modal-content-card">
             <div className="modal-header-danger">
               <ShieldAlert size={22} />
+
               <h4 className="modal-title">Confirm Permanent Deletion</h4>
             </div>
+
             <p className="modal-body-text">
               This will permanently remove your bus from the system and stop all
               live tracking. This action cannot be undone.
             </p>
+
             <div className="modal-actions-row">
               <button
                 onClick={() => setShowDeleteModal(false)}
@@ -844,6 +1088,7 @@ export default function OwnerDashboardPanel({
               >
                 Cancel
               </button>
+
               <button
                 onClick={handleDeleteBus}
                 disabled={isDeleting}
@@ -853,13 +1098,16 @@ export default function OwnerDashboardPanel({
                   <>
                     <RefreshCw
                       size={14}
-                      style={{ animation: "spin 1s linear infinite" }}
-                    />{" "}
+                      style={{
+                        animation: "spin 1s linear infinite",
+                      }}
+                    />
                     Deleting...
                   </>
                 ) : (
                   <>
-                    <Trash2 size={14} /> Yes, Delete
+                    <Trash2 size={14} />
+                    Yes, Delete
                   </>
                 )}
               </button>
@@ -871,13 +1119,19 @@ export default function OwnerDashboardPanel({
   );
 }
 
+/*
+ * Reusable bus detail row.
+ */
 function Row({ label, value, valueColor }) {
   return (
     <div className="owner-bus-detail-row">
       <span className="owner-bus-detail-label">{label}</span>
+
       <span
         className="owner-bus-detail-val"
-        style={{ color: valueColor || "#f8fafc" }}
+        style={{
+          color: valueColor || "#f8fafc",
+        }}
       >
         {value}
       </span>

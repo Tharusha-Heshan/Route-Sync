@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { loadGoogleMaps } from "../lib/loadGoogleMaps";
 import BusMap from "../components/BusMap";
 import { useWebSocket } from "../hooks/useWebSocket";
+import NominatimPlacePicker from "../components/NominatimPlacePicker";
 import { useNavigate } from "react-router-dom";
 import {
   Bus,
@@ -11,159 +12,313 @@ import {
   X,
   Radio,
   Compass,
+  LocateFixed,
+  GripVertical,
 } from "lucide-react";
 import "./UserDashboardPage.css";
 
 export default function UserDashboard() {
   const navigate = useNavigate();
 
+  // Kept for the next stage where we identify usable buses.
   const { buses } = useWebSocket();
+
   const [selectedRoute, setSelectedRoute] = useState(null);
-  const [registeredBuses, setRegisteredBuses] = useState([]);
-  const [originQuery, setOriginQuery] = useState("");
-  const [destQuery, setDestQuery] = useState("");
 
-  const [selectedOrigin, setSelectedOrigin] = useState("");
-  const [selectedDest, setSelectedDest] = useState("");
+  // -------------------------------------------------
+  // Passenger route state
+  // -------------------------------------------------
 
-  const [showOriginMenu, setShowOriginMenu] = useState(false);
-  const [showDestMenu, setShowDestMenu] = useState(false);
+  const [originLocation, setOriginLocation] = useState(null);
+  const [destinationLocation, setDestinationLocation] = useState(null);
 
-  const originInputRef = useRef(null);
-  const destInputRef = useRef(null);
+  const [originLat, setOriginLat] = useState("");
+  const [originLng, setOriginLng] = useState("");
 
-  const [availableOrigins, setAvailableOrigins] = useState([]);
-  const [availableDestinations, setAvailableDestinations] = useState([]);
+  const [destinationLat, setDestinationLat] = useState("");
+  const [destinationLng, setDestinationLng] = useState("");
 
-  useEffect(() => {
-    let isMounted = true;
+  const [middleStops, setMiddleStops] = useState([]);
+  const [newMiddleLocation, setNewMiddleLocation] = useState(null);
 
-    async function loadCities() {
-      try {
-        const [originsResponse, destinationsResponse] = await Promise.all([
-          fetch("/api/buses/origins"),
-          fetch("/api/buses/destinations"),
-        ]);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [routeError, setRouteError] = useState(null);
 
-        if (originsResponse.ok && destinationsResponse.ok && isMounted) {
-          const origins = await originsResponse.json();
-          const destinations = await destinationsResponse.json();
+  const [isRoutePanelOpen, setIsRoutePanelOpen] = useState(true);
 
-          setAvailableOrigins(origins || []);
-          setAvailableDestinations(destinations || []);
-        }
-      } catch (error) {
-        console.warn("Failed to load available cities:", error);
-      }
-    }
+  // Drag-and-drop refs for middle stops
+  const dragItem = useRef(null);
+  const dragOverItem = useRef(null);
 
-    loadCities();
+  /*
+   * -------------------------------------------------
+   * CURRENT LOCATION
+   * -------------------------------------------------
+   */
 
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  // Filtered dropdown suggestions based on input query
-  const filteredOrigins = useMemo(() => {
-    if (!originQuery.trim()) return availableOrigins;
-    return availableOrigins.filter((city) =>
-      city.toLowerCase().includes(originQuery.toLowerCase())
-    );
-  }, [availableOrigins, originQuery]);
-
-  const filteredDestinations = useMemo(() => {
-    if (!destQuery.trim()) return availableDestinations;
-    return availableDestinations.filter((city) =>
-      city.toLowerCase().includes(destQuery.toLowerCase())
-    );
-  }, [availableDestinations, destQuery]);
-
-  const liveBusesForSelectedRoute = useMemo(() => {
-    if (!registeredBuses.length) {
-      return [];
-    }
-
-    const matchingIds = new Set(registeredBuses.map((bus) => bus.id));
-
-    return buses.filter(
-      (bus) => bus.active !== false && matchingIds.has(bus.id)
-    );
-  }, [buses, registeredBuses]);
-
-  useEffect(() => {
-    let isMounted = true;
-
-    setSelectedRoute(null);
-
-    if (!selectedOrigin || !selectedDest) {
+  const handleUseCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      setRouteError("Geolocation is not supported by this browser.");
       return;
     }
 
-    async function searchAndGenerateRoutes() {
-      try {
-        const response = await fetch(
-          `/api/buses/search?origin=${encodeURIComponent(
-            selectedOrigin
-          )}&destination=${encodeURIComponent(selectedDest)}`
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const latitude = position.coords.latitude;
+        const longitude = position.coords.longitude;
+
+        const location = {
+          placeId: "",
+          placeName: "Current location",
+          cityName: "",
+          latitude,
+          longitude,
+        };
+
+        setOriginLocation(location);
+        setOriginLat(String(latitude));
+        setOriginLng(String(longitude));
+
+        setRouteError(null);
+      },
+      (error) => {
+        console.error("Failed to get current location:", error);
+
+        setRouteError(
+          "Could not get your current location. Check location permission."
         );
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 30000,
+      }
+    );
+  };
 
-        if (!response.ok) {
-          throw new Error(`Bus search failed with status ${response.status}`);
-        }
+  /*
+   * -------------------------------------------------
+   * MANUAL ORIGIN COORDINATES
+   * -------------------------------------------------
+   */
 
-        const busesForRoute = await response.json();
+  const handleOriginCoordinates = () => {
+    const lat = Number(originLat);
+    const lng = Number(originLng);
 
-        if (!isMounted) return;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      setRouteError("Enter valid origin latitude and longitude.");
+      return;
+    }
 
-        setRegisteredBuses(busesForRoute || []);
+    setOriginLocation({
+      placeId: "",
+      placeName: "Manual origin",
+      cityName: "",
+      latitude: lat,
+      longitude: lng,
+    });
 
-        if (!busesForRoute || busesForRoute.length === 0) {
-          setSelectedRoute(null);
-          return;
-        }
+    setRouteError(null);
+  };
+
+  /*
+   * -------------------------------------------------
+   * MANUAL DESTINATION COORDINATES
+   * -------------------------------------------------
+   */
+
+  const handleDestinationCoordinates = () => {
+    const lat = Number(destinationLat);
+    const lng = Number(destinationLng);
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      setRouteError("Enter valid destination latitude and longitude.");
+      return;
+    }
+
+    setDestinationLocation({
+      placeId: "",
+      placeName: "Manual destination",
+      cityName: "",
+      latitude: lat,
+      longitude: lng,
+    });
+
+    setRouteError(null);
+  };
+
+  /*
+   * -------------------------------------------------
+   * WAYPOINT MANAGEMENT
+   * -------------------------------------------------
+   */
+
+  const handleAddMiddleStop = () => {
+    if (!newMiddleLocation) {
+      return;
+    }
+
+    setMiddleStops((prev) => [
+      ...prev,
+      {
+        location: newMiddleLocation,
+      },
+    ]);
+
+    setNewMiddleLocation(null);
+  };
+
+  const removeMiddleStop = (index) => {
+    setMiddleStops((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleDragStart = (index) => {
+    dragItem.current = index;
+  };
+
+  const handleDragEnter = (index) => {
+    dragOverItem.current = index;
+  };
+
+  const handleDrop = () => {
+    if (dragItem.current === null || dragOverItem.current === null) {
+      return;
+    }
+
+    const updated = [...middleStops];
+
+    const draggedItem = updated[dragItem.current];
+
+    updated.splice(dragItem.current, 1);
+
+    updated.splice(dragOverItem.current, 0, draggedItem);
+
+    setMiddleStops(updated);
+
+    dragItem.current = null;
+    dragOverItem.current = null;
+  };
+
+  /*
+   * -------------------------------------------------
+   * SWAP
+   * -------------------------------------------------
+   */
+
+  const handleSwap = () => {
+    const oldOrigin = originLocation;
+    const oldDestination = destinationLocation;
+
+    setOriginLocation(oldDestination);
+    setDestinationLocation(oldOrigin);
+
+    setOriginLat(oldDestination ? String(oldDestination.latitude) : "");
+
+    setOriginLng(oldDestination ? String(oldDestination.longitude) : "");
+
+    setDestinationLat(oldOrigin ? String(oldOrigin.latitude) : "");
+
+    setDestinationLng(oldOrigin ? String(oldOrigin.longitude) : "");
+  };
+
+  /*
+   * -------------------------------------------------
+   * CLEAR JOURNEY
+   * -------------------------------------------------
+   */
+
+  const handleClear = () => {
+    setOriginLocation(null);
+    setDestinationLocation(null);
+
+    setOriginLat("");
+    setOriginLng("");
+
+    setDestinationLat("");
+    setDestinationLng("");
+
+    setMiddleStops([]);
+    setNewMiddleLocation(null);
+
+    setSelectedRoute(null);
+    setRouteError(null);
+  };
+
+  /*
+   * -------------------------------------------------
+   * GENERATE PASSENGER ROAD ROUTE
+   * -------------------------------------------------
+   *
+   * IMPORTANT:
+   * This route is generated ONLY on the client.
+   *
+   * Nothing is sent to the backend and nothing is saved.
+   */
+
+  useEffect(() => {
+    let isMounted = true;
+
+    if (!originLocation || !destinationLocation) {
+      setSelectedRoute(null);
+      setRouteLoading(false);
+      return;
+    }
+
+    async function generateRoute() {
+      try {
+        setRouteLoading(true);
+        setRouteError(null);
 
         const googleMaps = await loadGoogleMaps();
 
-        if (!isMounted) return;
+        if (!isMounted) {
+          return;
+        }
 
         const { Route: GoogleRoute } = await googleMaps.importLibrary("routes");
 
         /*
-         * Generate the route for the first matching bus.
-         *
-         * Later, if multiple buses have different waypoint
-         * definitions, we can display multiple route lines.
+         * Build:
+
+         * Origin
+         *    ↓
+         * Waypoint 1
+         *    ↓
+         * Waypoint 2
+         *    ↓
+         * Destination
          */
-        const bus = busesForRoute[0];
-
-        const origin = bus.originLocation;
-        const destination = bus.destinationLocation;
-
-        const waypoints = [...(bus.waypoints || [])]
-          .sort((a, b) => a.orderIndex - b.orderIndex)
-          .map((waypoint) => waypoint.location)
+        const waypoints = [...middleStops]
+          .map((stop) => stop.location || stop)
           .filter(Boolean);
 
-        const routePoints = [origin, ...waypoints, destination];
+        const routePoints = [originLocation, ...waypoints, destinationLocation];
 
+        /*
+         * Convert middle locations into
+         * Google route intermediates.
+         */
         const intermediates = routePoints.slice(1, -1).map((point) => ({
           location: {
-            lat: point.latitude,
-            lng: point.longitude,
+            lat: Number(point.latitude),
+            lng: Number(point.longitude),
           },
           via: true,
         }));
 
+        /*
+         * Ask Google for the road route.
+         */
         const result = await GoogleRoute.computeRoutes({
           origin: {
-            lat: origin.latitude,
-            lng: origin.longitude,
+            lat: Number(originLocation.latitude),
+            lng: Number(originLocation.longitude),
           },
 
           destination: {
-            lat: destination.latitude,
-            lng: destination.longitude,
+            lat: Number(destinationLocation.latitude),
+            lng: Number(destinationLocation.longitude),
           },
 
           intermediates,
@@ -178,246 +333,372 @@ export default function UserDashboard() {
         });
 
         if (!result.routes || result.routes.length === 0) {
-          throw new Error("Google Routes returned no route.");
+          throw new Error("Google returned no route.");
         }
 
         const route = result.routes[0];
 
+        /*
+         * Google's returned road geometry.
+         */
         const roadPath = (route.path || []).map((point) => ({
-          latitude: point.lat,
-          longitude: point.lng,
+          latitude: typeof point.lat === "function" ? point.lat() : point.lat,
+
+          longitude: typeof point.lng === "function" ? point.lng() : point.lng,
         }));
 
+        /*
+         * Create markers for:
+         * A = origin
+         * 1, 2, 3... = waypoints
+         * B = destination
+         */
         const stopMarkers = routePoints.map((point, index) => ({
-          lat: point.latitude,
-          lng: point.longitude,
+          lat: Number(point.latitude),
+          lng: Number(point.longitude),
 
-          name: point.cityName || point.placeName || `Stop ${index + 1}`,
+          name:
+            point.placeName ||
+            (index === 0
+              ? "Starting point"
+              : index === routePoints.length - 1
+              ? "Destination"
+              : `Waypoint ${index}`),
 
           type:
             index === 0
               ? "origin"
               : index === routePoints.length - 1
               ? "destination"
-              : "intermediate",
+              : "waypoint",
         }));
 
-        if (!isMounted) return;
+        if (!isMounted) {
+          return;
+        }
 
+        /*
+         * Create the route object consumed
+         * by BusMap.
+         */
         setSelectedRoute({
-          id: bus.id,
-          name: `${selectedOrigin} → ${selectedDest}`,
+          id: "user-route",
+
+          name: `${originLocation.placeName || "Start"} → ${
+            destinationLocation.placeName || "Destination"
+          }`,
+
           color: "#3b82f6",
+
           path: roadPath,
+
           stopMarkers,
+
+          distanceMeters: route.distanceMeters ?? null,
+
+          durationMillis: route.durationMillis ?? null,
         });
+
+        setRouteLoading(false);
       } catch (error) {
-        console.error("Failed to search/generate route:", error);
+        console.error("Failed to generate passenger route:", error);
 
         if (isMounted) {
-          setRegisteredBuses([]);
           setSelectedRoute(null);
+
+          setRouteError(
+            "Could not calculate a road route for these locations."
+          );
+
+          setRouteLoading(false);
         }
       }
     }
 
-    searchAndGenerateRoutes();
+    generateRoute();
 
     return () => {
       isMounted = false;
     };
-  }, [selectedOrigin, selectedDest]);
+  }, [originLocation, destinationLocation, middleStops]);
 
-  // Handle City Selection
-  const handleSelectOrigin = (city) => {
-    setSelectedOrigin(city);
-    setOriginQuery(city);
-    setShowOriginMenu(false);
-  };
-
-  const handleSelectDest = (city) => {
-    setSelectedDest(city);
-    setDestQuery(city);
-    setShowDestMenu(false);
-  };
-
-  // Swap Origin and Destination
-  const handleSwap = () => {
-    const tempOrig = selectedOrigin;
-    const tempQuery = originQuery;
-
-    setOriginQuery("");
-    setSelectedOrigin("");
-    setRegisteredBuses([]);
-    setSelectedRoute(null);
-
-    setDestQuery("");
-    setSelectedDest("");
-    setRegisteredBuses([]);
-    setSelectedRoute(null);
-  };
-
-  const handleClear = () => {
-    setSelectedOrigin("");
-    setSelectedDest("");
-    setOriginQuery("");
-    setDestQuery("");
-    setRegisteredBuses([]);
-    setSelectedRoute(null);
-  };
+  /*
+   * -------------------------------------------------
+   * RENDER
+   * -------------------------------------------------
+   */
 
   return (
     <div className="user-dashboard-container">
-      {/* Floating Top Route Search Bar */}
-      <div className="user-search-header">
-        <div className="user-search-inputs-row">
-          {/* Start City / Origin Dropdown */}
-          <div className="user-city-dropdown-wrapper">
-            <div className="user-city-input-box">
-              <MapPin size={16} color="#3b82f6" />
-              <input
-                ref={originInputRef}
-                type="text"
-                value={originQuery}
-                onChange={(e) => {
-                  setOriginQuery(e.target.value);
-                  setSelectedOrigin("");
-                  setShowOriginMenu(true);
-                }}
-                onFocus={() => setShowOriginMenu(true)}
-                placeholder="Start City / Origin..."
-                className="user-city-input"
-              />
-              {originQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOriginQuery("");
-                    setSelectedOrigin("");
-                  }}
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    color: "#64748b",
-                    cursor: "pointer",
-                  }}
-                >
-                  <X size={14} />
-                </button>
-              )}
+      {/* =============================================
+          ROUTE PLANNER TOGGLE
+          ============================================= */}
+
+      <button
+        type="button"
+        onClick={() => setIsRoutePanelOpen((prev) => !prev)}
+        className="user-route-panel-toggle"
+      >
+        <Compass size={16} />
+
+        {isRoutePanelOpen ? "Hide Route Planner" : "Plan a Journey"}
+      </button>
+
+      {/* =============================================
+          ROUTE PLANNER PANEL
+          ============================================= */}
+
+      {isRoutePanelOpen && (
+        <div className="user-route-panel">
+          {/* HEADER */}
+          <div className="user-route-panel-header">
+            <div>
+              <div className="user-route-panel-title">Plan Your Journey</div>
+
+              <div className="user-route-panel-subtitle">
+                Choose where you start, add stops, and choose your destination.
+              </div>
             </div>
 
-            {showOriginMenu && (
-              <div className="user-dropdown-menu">
-                {filteredOrigins.length > 0 ? (
-                  filteredOrigins.map((city, idx) => (
+            <button
+              type="button"
+              onClick={() => setIsRoutePanelOpen(false)}
+              className="user-route-panel-close"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          {/* =========================================
+              STARTING LOCATION
+              ========================================= */}
+
+          <div className="user-route-location-section">
+            <label>Starting location</label>
+
+            <NominatimPlacePicker
+              value={originLocation}
+              placeholder="Search starting location..."
+              onSelect={(location) => {
+                setOriginLocation(location);
+
+                setOriginLat(String(location.latitude));
+
+                setOriginLng(String(location.longitude));
+
+                setRouteError(null);
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={handleUseCurrentLocation}
+              className="user-current-location-btn"
+            >
+              <LocateFixed size={14} />
+              Use my current location
+            </button>
+
+            <div className="user-coordinate-row">
+              <input
+                type="number"
+                step="any"
+                value={originLat}
+                onChange={(e) => setOriginLat(e.target.value)}
+                placeholder="Latitude"
+                className="user-coordinate-input"
+              />
+
+              <input
+                type="number"
+                step="any"
+                value={originLng}
+                onChange={(e) => setOriginLng(e.target.value)}
+                placeholder="Longitude"
+                className="user-coordinate-input"
+              />
+
+              <button
+                type="button"
+                onClick={handleOriginCoordinates}
+                className="user-coordinate-btn"
+              >
+                Use
+              </button>
+            </div>
+          </div>
+
+          {/* =========================================
+              MIDDLE LOCATIONS
+              ========================================= */}
+
+          <div className="user-route-waypoints-section">
+            <div className="user-route-section-title">Middle locations</div>
+
+            <div className="user-route-section-subtitle">
+              Add places you want your journey to pass through.
+            </div>
+
+            <NominatimPlacePicker
+              value={newMiddleLocation}
+              placeholder="Search a location to add..."
+              onSelect={setNewMiddleLocation}
+            />
+
+            <button
+              type="button"
+              onClick={handleAddMiddleStop}
+              disabled={!newMiddleLocation}
+              className="user-add-waypoint-btn"
+            >
+              Add Location
+            </button>
+
+            {middleStops.length > 0 ? (
+              <div className="user-waypoints-list">
+                {middleStops.map((stop, index) => (
+                  <div
+                    key={index}
+                    draggable
+                    onDragStart={() => handleDragStart(index)}
+                    onDragEnter={() => handleDragEnter(index)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={handleDrop}
+                    className="user-waypoint-item"
+                  >
                     <div
-                      key={idx}
-                      className={`user-dropdown-item ${
-                        selectedOrigin === city ? "active" : ""
-                      }`}
-                      onClick={() => handleSelectOrigin(city)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 10,
+                        minWidth: 0,
+                      }}
                     >
-                      <MapPin size={14} color="#3b82f6" />
-                      <span>{city}</span>
+                      <GripVertical size={14} color="#64748b" />
+
+                      <div
+                        style={{
+                          minWidth: 0,
+                        }}
+                      >
+                        <strong
+                          style={{
+                            display: "block",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {stop.location?.placeName ||
+                            stop.location?.cityName ||
+                            `Location ${index + 1}`}
+                        </strong>
+
+                        <span>Stop {index + 1}</span>
+                      </div>
                     </div>
-                  ))
-                ) : (
-                  <div className="user-dropdown-empty">
-                    No matching start cities
+
+                    <button
+                      type="button"
+                      onClick={() => removeMiddleStop(index)}
+                      className="user-waypoint-remove-btn"
+                    >
+                      <X size={14} />
+                    </button>
                   </div>
-                )}
+                ))}
+              </div>
+            ) : (
+              <div className="user-waypoints-empty">
+                No middle locations added.
               </div>
             )}
           </div>
 
-          {/* Swap Button */}
-          <button
-            type="button"
-            onClick={handleSwap}
-            title="Swap Origin and Destination"
-            className="user-swap-btn"
-          >
+          {/* =========================================
+              DESTINATION
+              ========================================= */}
+
+          <div className="user-route-location-section">
+            <label>Destination</label>
+
+            <NominatimPlacePicker
+              value={destinationLocation}
+              placeholder="Search destination..."
+              onSelect={(location) => {
+                setDestinationLocation(location);
+
+                setDestinationLat(String(location.latitude));
+
+                setDestinationLng(String(location.longitude));
+
+                setRouteError(null);
+              }}
+            />
+
+            <div className="user-coordinate-row">
+              <input
+                type="number"
+                step="any"
+                value={destinationLat}
+                onChange={(e) => setDestinationLat(e.target.value)}
+                placeholder="Latitude"
+                className="user-coordinate-input"
+              />
+
+              <input
+                type="number"
+                step="any"
+                value={destinationLng}
+                onChange={(e) => setDestinationLng(e.target.value)}
+                placeholder="Longitude"
+                className="user-coordinate-input"
+              />
+
+              <button
+                type="button"
+                onClick={handleDestinationCoordinates}
+                className="user-coordinate-btn"
+              >
+                Use
+              </button>
+            </div>
+          </div>
+
+          {/* =========================================
+              SWAP
+              ========================================= */}
+
+          <button type="button" onClick={handleSwap} className="user-swap-btn">
             <ArrowLeftRight size={15} />
+            Swap
           </button>
 
-          {/* Destination City Dropdown */}
-          <div className="user-city-dropdown-wrapper">
-            <div className="user-city-input-box">
-              <Navigation size={16} color="#ec4899" />
-              <input
-                ref={destInputRef}
-                type="text"
-                value={destQuery}
-                onChange={(e) => {
-                  setDestQuery(e.target.value);
-                  setSelectedDest("");
-                  setShowDestMenu(true);
-                }}
-                onFocus={() => setShowDestMenu(true)}
-                placeholder="Destination City..."
-                className="user-city-input"
-              />
-              {destQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDestQuery("");
-                    setSelectedDest("");
-                  }}
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    color: "#64748b",
-                    cursor: "pointer",
-                  }}
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
+          {/* =========================================
+              LOADING / ERROR
+              ========================================= */}
 
-            {showDestMenu && (
-              <div className="user-dropdown-menu">
-                {filteredDestinations.length > 0 ? (
-                  filteredDestinations.map((city, idx) => (
-                    <div
-                      key={idx}
-                      className={`user-dropdown-item ${
-                        selectedDest === city ? "active" : ""
-                      }`}
-                      onClick={() => handleSelectDest(city)}
-                    >
-                      <Navigation size={14} color="#ec4899" />
-                      <span>{city}</span>
-                    </div>
-                  ))
-                ) : (
-                  <div className="user-dropdown-empty">
-                    No matching destination cities
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+          {routeLoading && (
+            <div className="user-route-loading">Calculating road route...</div>
+          )}
 
-        {/* Route Status Summary & Clear Filter Bar */}
-        {(selectedOrigin || selectedDest) && (
-          <div className="user-route-status-bar">
-            <div className="user-route-info-badge">
-              <Compass size={14} color="#3b82f6" />
-              <span>
-                {selectedOrigin || "Any"} → {selectedDest || "Any"}
-              </span>
-            </div>
+          {routeError && <div className="user-route-error">{routeError}</div>}
 
-            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-              <div className="user-route-live-count">
-                <Radio size={12} className="pulse" />
+          {/* =========================================
+              ROUTE STATUS
+              ========================================= */}
+
+          {selectedRoute && (
+            <div className="user-route-status-bar">
+              <div className="user-route-info-badge">
+                <Compass size={14} />
+
                 <span>
-                  {liveBusesForSelectedRoute.length} Live{" "}
-                  {liveBusesForSelectedRoute.length === 1 ? "Bus" : "Buses"}
+                  {originLocation?.placeName || "Start"}
+
+                  {" → "}
+
+                  {destinationLocation?.placeName || "Destination"}
                 </span>
               </div>
 
@@ -426,17 +707,24 @@ export default function UserDashboard() {
                 onClick={handleClear}
                 className="user-clear-filter-btn"
               >
-                <X size={12} /> Clear Filter
+                <X size={12} />
+                Clear
               </button>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
-      {/* Main Google Map */}
-      <BusMap buses={liveBusesForSelectedRoute} selectedRoute={selectedRoute} />
+      {/* =============================================
+          MAIN MAP
+          ============================================= */}
 
-      {/* Owner Portal Navigation */}
+      <BusMap buses={[]} selectedRoute={selectedRoute} />
+
+      {/* =============================================
+          OWNER PORTAL
+          ============================================= */}
+
       <button
         onClick={() => navigate("/owner")}
         className="user-owner-portal-btn"

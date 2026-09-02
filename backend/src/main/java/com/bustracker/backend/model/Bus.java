@@ -78,7 +78,7 @@ public class Bus {
     })
     private RouteLocation destinationLocation;
 
-    @ElementCollection
+    @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(
             name = "bus_route_waypoints",
             joinColumns = @JoinColumn(name = "bus_id")

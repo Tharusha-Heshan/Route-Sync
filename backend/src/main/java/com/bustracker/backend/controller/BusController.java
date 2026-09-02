@@ -282,12 +282,7 @@ public class BusController {
             // 11. Register live tracking & route
             // -----------------------------------------
 
-            simulationService.registerLiveBus(
-                    busId,
-                    bus.getPlateNumber(),
-                    bus.getRouteNumber(),
-                    ownerUid
-            );
+            simulationService.registerLiveBus(bus, ownerUid);
 
             /*
              * Initial live position is the exact
@@ -389,12 +384,7 @@ public class BusController {
                 /*
                  * Add bus back to live memory.
                  */
-                simulationService.registerLiveBus(
-                        id,
-                        bus.getPlateNumber(),
-                        bus.getRouteNumber(),
-                        ownerUid
-                );
+                simulationService.registerLiveBus(bus, ownerUid);
 
                 /*
                  * Restart from origin.

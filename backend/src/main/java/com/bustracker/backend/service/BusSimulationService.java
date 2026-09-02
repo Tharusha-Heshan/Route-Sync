@@ -3,6 +3,9 @@ package com.bustracker.backend.service;
 import com.bustracker.backend.handler.BusWebSocketHandler;
 import com.bustracker.backend.model.Bus;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.bustracker.backend.repository.BusRepository;
+import jakarta.annotation.PostConstruct;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -18,6 +21,7 @@ public class BusSimulationService {
 
     private final BusWebSocketHandler webSocketHandler;
     private final ObjectMapper objectMapper;
+    private final BusRepository busRepository;
 
     /*
      * Live bus data exists only in application memory.
@@ -40,10 +44,33 @@ public class BusSimulationService {
 
     public BusSimulationService(
             BusWebSocketHandler webSocketHandler,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            @Lazy BusRepository busRepository
     ) {
         this.webSocketHandler = webSocketHandler;
         this.objectMapper = objectMapper;
+        this.busRepository = busRepository;
+    }
+
+    @PostConstruct
+    public void initActiveBuses() {
+        try {
+            List<Bus> dbActiveBuses = busRepository.findByActiveTrue();
+            for (Bus bus : dbActiveBuses) {
+                activeBuses.add(bus);
+                if (bus.getOwner() != null) {
+                    busOwnerMap.put(bus.getId(), bus.getOwner().getFirebaseUid());
+                }
+                double lat = bus.getOriginLocation() != null ? bus.getOriginLocation().getLatitude() : 0.0;
+                double lng = bus.getOriginLocation() != null ? bus.getOriginLocation().getLongitude() : 0.0;
+                liveLocations.put(bus.getId(), new LiveLocation(lat, lng, 0, 0));
+            }
+            if (!activeBuses.isEmpty()) {
+                runSimulation();
+            }
+        } catch (Exception e) {
+            System.err.println("Failed to initialize active buses from DB: " + e.getMessage());
+        }
     }
 
     /*
@@ -53,6 +80,7 @@ public class BusSimulationService {
     public void runSimulation() {
         try {
             if (activeBuses.isEmpty()) {
+                webSocketHandler.broadcast("[]");
                 return;
             }
 
@@ -66,6 +94,12 @@ public class BusSimulationService {
                         map.put("id", bus.getId());
                         map.put("plateNumber", bus.getPlateNumber());
                         map.put("routeNumber", bus.getRouteNumber());
+                        map.put("busType", bus.getBusType() != null ? bus.getBusType() : "Standard");
+                        map.put("originCity", bus.getOriginLocation() != null ? bus.getOriginLocation().getCityName() : null);
+                        map.put("destinationCity", bus.getDestinationLocation() != null ? bus.getDestinationLocation().getCityName() : null);
+                        map.put("originLocation", bus.getOriginLocation());
+                        map.put("destinationLocation", bus.getDestinationLocation());
+                        map.put("waypoints", bus.getWaypoints() != null ? bus.getWaypoints() : java.util.Collections.emptyList());
                         map.put("latitude", loc.latitude());
                         map.put("longitude", loc.longitude());
                         map.put("speed", loc.speed());
@@ -102,7 +136,7 @@ public class BusSimulationService {
                                             .filter(data -> data.get("id").equals(bus.getId()))
                                             .findFirst()
                                             .orElse(null)
-                            );
+                                    );
                 }
             }
 
@@ -135,6 +169,30 @@ public class BusSimulationService {
     }
 
     /*
+     * Add a bus to live memory with full metadata.
+     */
+    public Bus registerLiveBus(Bus bus, String ownerUid) {
+        removeBus(bus.getId());
+
+        bus.setActive(true);
+        activeBuses.add(bus);
+        busOwnerMap.put(bus.getId(), ownerUid);
+
+        double initialLat = bus.getOriginLocation() != null ? bus.getOriginLocation().getLatitude() : 0.0;
+        double initialLng = bus.getOriginLocation() != null ? bus.getOriginLocation().getLongitude() : 0.0;
+
+        liveLocations.put(
+                bus.getId(),
+                new LiveLocation(initialLat, initialLng, 0, 0)
+        );
+
+        // Immediate broadcast so all passenger clients receive the new bus instantly
+        runSimulation();
+
+        return bus;
+    }
+
+    /*
      * Add a bus to live memory.
      */
     public Bus registerLiveBus(
@@ -143,28 +201,12 @@ public class BusSimulationService {
             String routeNumber,
             String ownerUid
     ) {
-        removeBus(id);
-
         Bus bus = new Bus();
-
         bus.setId(id);
         bus.setPlateNumber(plateNumber);
         bus.setRouteNumber(routeNumber);
         bus.setActive(true);
-
-        activeBuses.add(bus);
-        busOwnerMap.put(id, ownerUid);
-
-        /*
-         * Start with an empty live position.
-         * The owner's GPS will immediately update this.
-         */
-        liveLocations.put(
-                id,
-                new LiveLocation(0, 0, 0, 0)
-        );
-
-        return bus;
+        return registerLiveBus(bus, ownerUid);
     }
 
     /*
@@ -211,6 +253,9 @@ public class BusSimulationService {
 
         busOwnerMap.remove(busId);
         liveLocations.remove(busId);
+
+        // Immediate broadcast so all passenger clients receive the removal instantly
+        runSimulation();
     }
 
     /*

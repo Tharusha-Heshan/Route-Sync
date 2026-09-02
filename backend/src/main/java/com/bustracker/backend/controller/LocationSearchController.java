@@ -16,20 +16,20 @@ public class LocationSearchController {
     private final LocationSearchService locationSearchService;
 
     public LocationSearchController(
-            LocationSearchService locationSearchService
+        LocationSearchService locationSearchService
     ) {
         this.locationSearchService =
-                locationSearchService;
+            locationSearchService;
     }
 
     @GetMapping("/search")
     public ResponseEntity<List<Map<String, Object>>> searchLocations(
-            @RequestParam(
-                    value = "query",
-                    required = false,
-                    defaultValue = ""
-            )
-            String query
+        @RequestParam(
+                value = "query",
+                required = false,
+                defaultValue = ""
+        )
+        String query
     ) {
 
         if (query == null || query.trim().length() < 2) {
@@ -39,9 +39,9 @@ public class LocationSearchController {
         }
 
         return ResponseEntity.ok(
-                locationSearchService.searchLocations(
-                        query
-                )
+            locationSearchService.searchLocations(
+                    query
+            )
         );
     }
 }

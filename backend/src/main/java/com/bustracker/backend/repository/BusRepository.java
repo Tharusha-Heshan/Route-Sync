@@ -21,8 +21,7 @@ public interface BusRepository extends JpaRepository<Bus, String> {
     @Query("""
         SELECT DISTINCT b.originLocation.cityName
         FROM Bus b
-        WHERE b.active = true
-          AND b.originLocation.cityName IS NOT NULL
+        WHERE b.originLocation.cityName IS NOT NULL
         ORDER BY b.originLocation.cityName
     """)
     List<String> findDistinctActiveOriginCities();
@@ -30,8 +29,7 @@ public interface BusRepository extends JpaRepository<Bus, String> {
     @Query("""
         SELECT DISTINCT b.destinationLocation.cityName
         FROM Bus b
-        WHERE b.active = true
-          AND b.destinationLocation.cityName IS NOT NULL
+        WHERE b.destinationLocation.cityName IS NOT NULL
         ORDER BY b.destinationLocation.cityName
     """)
     List<String> findDistinctActiveDestinationCities();

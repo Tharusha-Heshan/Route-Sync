@@ -1,21 +1,44 @@
+/* =========================================================
+   OWNER DASHBOARD PAGE
+   ========================================================= */
+
 .owner-dashboard-page {
   min-height: 100vh;
-  background: radial-gradient(ellipse at 20% 20%, rgba(59, 130, 246, 0.06) 0%, transparent 60%), #07090e;
-  padding: 0;
+  background: radial-gradient(
+      ellipse at 20% 20%,
+      rgba(59, 130, 246, 0.06) 0%,
+      transparent 60%
+    ),
+    #07090e;
+
+  color: #f8fafc;
+
   display: flex;
   flex-direction: column;
 }
+
+/* =========================================================
+     TOP NAVIGATION
+     ========================================================= */
 
 .owner-nav-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+
+  width: 100%;
+  box-sizing: border-box;
+
   padding: 1rem 1.5rem;
+
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+
   background: rgba(7, 9, 14, 0.85);
   backdrop-filter: blur(20px);
+
   position: sticky;
   top: 0;
+
   z-index: 100;
 }
 
@@ -33,26 +56,38 @@
 
 .owner-nav-badge {
   font-size: 0.68rem;
+
   padding: 2px 8px;
+
   border-radius: 99px;
+
   background: rgba(52, 211, 153, 0.12);
   color: #34d399;
+
   border: 1px solid rgba(52, 211, 153, 0.2);
+
   font-weight: 600;
 }
 
 .owner-nav-back-btn {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: #94a3b8;
-  padding: 0.5rem 1rem;
-  border-radius: 9px;
-  cursor: pointer;
   display: flex;
   align-items: center;
   gap: 6px;
+
+  padding: 0.5rem 1rem;
+
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+
+  background: rgba(255, 255, 255, 0.04);
+
+  color: #94a3b8;
+
   font-size: 0.82rem;
-  transition: all 0.2s;
+
+  cursor: pointer;
+
+  transition: all 0.2s ease;
 }
 
 .owner-nav-back-btn:hover {
@@ -60,84 +95,188 @@
   color: #f8fafc;
 }
 
+/* =========================================================
+     MAIN CONTENT
+     ========================================================= */
+
 .owner-main-content {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2rem;
-  max-width: 1300px;
   width: 100%;
+  max-width: 1300px;
+
   margin: 1.5rem auto;
+
   padding: 0 1.5rem 2rem;
+
   box-sizing: border-box;
+
+  min-height: 0;
 }
+
+/* =========================================================
+     AUTHENTICATED LAYOUT
+     LEFT DASHBOARD + RIGHT MAP
+     ========================================================= */
+
+.owner-main-content.owner-authenticated {
+  display: grid;
+
+  grid-template-columns: 420px minmax(0, 1fr);
+
+  gap: 16px;
+
+  align-items: start;
+}
+
+/* =========================================================
+     UNAUTHENTICATED LAYOUT
+     CENTER LOGIN / SIGNUP
+     ========================================================= */
+
+.owner-main-content.owner-unauthenticated {
+  display: flex;
+
+  align-items: center;
+  justify-content: center;
+
+  min-height: calc(100vh - 80px);
+
+  margin-top: 0;
+}
+
+/*
+   * Authentication component container.
+   *
+   * Keep the sign-in/sign-up form centered and
+   * prevent it from stretching across the page.
+   */
+.owner-main-content.owner-unauthenticated .owner-left-column {
+  width: 100%;
+  max-width: 430px;
+
+  min-width: 0;
+}
+
+/*
+   * Hide the normal owner dashboard header
+   * if it exists in the authenticated panel.
+   */
+.owner-main-content.owner-unauthenticated
+  .owner-panel-container
+  > .owner-user-header {
+  display: none;
+}
+
+/*
+   * Make the authentication container itself
+   * occupy only the needed width.
+   */
+.owner-main-content.owner-unauthenticated .owner-panel-container {
+  width: 100%;
+  max-width: 430px;
+  margin: 0 auto;
+}
+
+/* =========================================================
+     LEFT OWNER DASHBOARD
+     ========================================================= */
 
 .owner-left-column {
-  flex: 1 1 450px;
-  max-width: 520px;
-  min-width: 320px;
+  min-width: 0;
+  width: 100%;
 }
 
+/* =========================================================
+     RIGHT MAP PANEL
+     ========================================================= */
+
 .owner-right-column {
-  flex: 1 1 500px;
-  min-width: 320px;
-  background: rgba(15, 23, 42, 0.65);
-  backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 16px;
+  min-width: 0;
+  width: 100%;
+
+  height: 620px;
+
+  box-sizing: border-box;
+
   padding: 1.25rem;
+
+  background: rgba(15, 23, 42, 0.65);
+
+  backdrop-filter: blur(14px);
+
+  border: 1px solid rgba(255, 255, 255, 0.08);
+
+  border-radius: 16px;
+
   display: flex;
   flex-direction: column;
-  height: 620px;
-  box-sizing: border-box;
+
+  overflow: hidden;
 }
+
+/* =========================================================
+     ROUTE PREVIEW HEADER
+     ========================================================= */
 
 .route-preview-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+
+  gap: 12px;
+
   margin-bottom: 0.75rem;
+
+  min-width: 0;
 }
 
 .route-preview-title-container {
   display: flex;
   align-items: center;
   gap: 8px;
+
+  min-width: 0;
 }
 
 .route-preview-title {
   font-weight: 700;
   font-size: 0.95rem;
   color: #f8fafc;
-}
 
-.route-preview-badge {
-  font-size: 0.72rem;
-  color: #10b981;
-  background: rgba(16, 185, 129, 0.1);
-  padding: 2px 8px;
-  border-radius: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .route-stats-group {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+
   gap: 8px;
+
+  flex-wrap: wrap;
 }
 
 .route-stat-badge {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.72rem;
+
   padding: 2px 8px;
+
   border-radius: 6px;
+
+  font-size: 0.72rem;
   font-weight: 600;
+
+  white-space: nowrap;
 }
 
 .route-stat-badge.loading {
   color: #3b82f6;
   background: rgba(59, 130, 246, 0.1);
-  font-weight: normal;
+
+  font-weight: 400;
 }
 
 .route-stat-badge.distance {
@@ -150,25 +289,70 @@
   background: rgba(251, 191, 36, 0.1);
 }
 
+.route-preview-badge {
+  padding: 2px 8px;
+
+  border-radius: 6px;
+
+  background: rgba(16, 185, 129, 0.1);
+
+  color: #10b981;
+
+  font-size: 0.72rem;
+  font-weight: 600;
+
+  white-space: nowrap;
+}
+
+/* =========================================================
+     ROUTE STOPS BAR
+     ========================================================= */
+
 .route-stops-bar {
   display: flex;
   align-items: center;
+
   gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 10px;
+
   margin-bottom: 10px;
+  padding-bottom: 10px;
+
+  overflow-x: auto;
+
   font-size: 0.75rem;
+
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+}
+
+.route-stops-bar::-webkit-scrollbar {
+  height: 4px;
+}
+
+.route-stops-bar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.route-stops-bar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
 }
 
 .route-stop-arrow {
   color: #475569;
+  flex-shrink: 0;
 }
 
 .route-stop-pill {
   padding: 3px 8px;
+
   border-radius: 6px;
+
   font-weight: 600;
+
   white-space: nowrap;
+
+  flex-shrink: 0;
 }
 
 .route-stop-pill.origin {
@@ -186,10 +370,99 @@
   color: #e2e8f0;
 }
 
+/* =========================================================
+     MAP
+     ========================================================= */
+
 .owner-map-wrapper {
-  flex: 1;
-  border-radius: 12px;
-  overflow: hidden;
   position: relative;
+
+  flex: 1;
+
+  min-height: 0;
+
+  border-radius: 12px;
+
+  overflow: hidden;
 }
 
+/* =========================================================
+     RESPONSIVE
+     ========================================================= */
+
+@media (max-width: 1100px) {
+  .owner-main-content.owner-authenticated {
+    grid-template-columns: 360px minmax(0, 1fr);
+  }
+
+  .owner-right-column {
+    height: 580px;
+  }
+}
+
+@media (max-width: 900px) {
+  .owner-main-content.owner-authenticated {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .owner-left-column {
+    width: 100%;
+  }
+
+  .owner-right-column {
+    width: 100%;
+    height: 550px;
+  }
+
+  .owner-main-content.owner-unauthenticated {
+    padding: 20px;
+  }
+}
+
+@media (max-width: 600px) {
+  .owner-nav-bar {
+    padding: 0.8rem 1rem;
+  }
+
+  .owner-nav-title {
+    font-size: 0.9rem;
+  }
+
+  .owner-nav-badge {
+    display: none;
+  }
+
+  .owner-nav-back-btn {
+    padding: 0.45rem 0.7rem;
+    font-size: 0.76rem;
+  }
+
+  .owner-main-content {
+    padding: 0 10px 1rem;
+  }
+
+  .owner-main-content.owner-authenticated {
+    margin-top: 10px;
+  }
+
+  .owner-main-content.owner-unauthenticated {
+    min-height: calc(100vh - 70px);
+    padding: 15px;
+  }
+
+  .owner-right-column {
+    height: 450px;
+    padding: 0.9rem;
+  }
+
+  .route-preview-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .route-stats-group {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}

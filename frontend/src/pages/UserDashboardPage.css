@@ -1,12 +1,15 @@
 :root {
   --user-bg: #020617;
-  --user-panel-bg: rgba(15, 23, 42, 0.92);
+  --user-panel-bg: rgba(15, 23, 42, 0.94);
   --user-panel-border: rgba(255, 255, 255, 0.1);
+
   --user-text: #f8fafc;
   --user-muted: #94a3b8;
   --user-subtle: #64748b;
+
   --user-blue: #3b82f6;
   --user-blue-light: #60a5fa;
+
   --user-green: #34d399;
   --user-pink: #ec4899;
 }
@@ -19,7 +22,9 @@
   position: relative;
   width: 100vw;
   height: 100vh;
+
   overflow: hidden;
+
   background: var(--user-bg);
 }
 
@@ -29,6 +34,7 @@
 
 .user-route-panel-toggle {
   position: fixed;
+
   top: 24px;
   left: 24px;
 
@@ -36,7 +42,11 @@
 
   display: flex;
   align-items: center;
+  justify-content: center;
+
   gap: 8px;
+
+  min-height: 42px;
 
   padding: 10px 16px;
 
@@ -44,6 +54,7 @@
   border-radius: 12px;
 
   background: rgba(15, 23, 42, 0.9);
+
   backdrop-filter: blur(18px);
 
   color: #f8fafc;
@@ -56,13 +67,17 @@
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35),
     0 0 0 1px rgba(255, 255, 255, 0.03);
 
-  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease,
+    transform 0.2s ease;
 }
 
 .user-route-panel-toggle:hover {
   background: rgba(59, 130, 246, 0.18);
+
   border-color: rgba(59, 130, 246, 0.45);
+
   color: #60a5fa;
+
   transform: translateY(-1px);
 }
 
@@ -91,16 +106,18 @@
   padding: 18px;
 
   background: var(--user-panel-bg);
+
   backdrop-filter: blur(24px);
 
   border: 1px solid var(--user-panel-border);
+
   border-radius: 18px;
 
   box-shadow: 0 24px 50px rgba(0, 0, 0, 0.5),
     0 0 0 1px rgba(255, 255, 255, 0.025);
 
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 
   animation: user-route-panel-enter 0.22s ease-out;
 }
@@ -115,7 +132,12 @@
 
 .user-route-panel::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.15);
+
   border-radius: 999px;
+}
+
+.user-route-panel::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
 }
 
 @keyframes user-route-panel-enter {
@@ -141,7 +163,8 @@
 
   gap: 12px;
 
-  margin-bottom: 18px;
+  margin-bottom: 16px;
+
   padding-bottom: 16px;
 
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
@@ -151,6 +174,7 @@
   color: #f8fafc;
 
   font-size: 1rem;
+
   font-weight: 700;
 
   line-height: 1.3;
@@ -162,6 +186,7 @@
   color: #64748b;
 
   font-size: 0.73rem;
+
   line-height: 1.5;
 }
 
@@ -178,6 +203,7 @@
   padding: 0;
 
   border: 1px solid rgba(255, 255, 255, 0.1);
+
   border-radius: 8px;
 
   background: rgba(255, 255, 255, 0.04);
@@ -186,33 +212,129 @@
 
   cursor: pointer;
 
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .user-route-panel-close:hover {
   background: rgba(239, 68, 68, 0.12);
+
   border-color: rgba(239, 68, 68, 0.35);
+
   color: #f87171;
 }
 
 /* =========================================================
-   LOCATION SECTIONS
+   TABS
+   ========================================================= */
+
+.user-planner-tabs {
+  display: grid;
+
+  grid-template-columns: 1fr 1fr;
+
+  gap: 4px;
+
+  margin-bottom: 18px;
+
+  padding: 4px;
+
+  border: 1px solid rgba(255, 255, 255, 0.07);
+
+  border-radius: 10px;
+
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.user-planner-tab {
+  min-height: 38px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  gap: 7px;
+
+  padding: 8px 10px;
+
+  border: 1px solid transparent;
+
+  border-radius: 7px;
+
+  background: transparent;
+
+  color: #64748b;
+
+  font-size: 0.74rem;
+
+  font-weight: 700;
+
+  cursor: pointer;
+
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.user-planner-tab:hover {
+  background: rgba(255, 255, 255, 0.045);
+
+  color: #cbd5e1;
+}
+
+.user-planner-tab.active {
+  background: rgba(59, 130, 246, 0.14);
+
+  border-color: rgba(59, 130, 246, 0.28);
+
+  color: #60a5fa;
+
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+/* =========================================================
+   TAB CONTENT
+   ========================================================= */
+
+.user-tab-content {
+  min-width: 0;
+
+  animation: user-tab-content-enter 0.18s ease-out;
+}
+
+@keyframes user-tab-content-enter {
+  from {
+    opacity: 0;
+
+    transform: translateY(3px);
+  }
+
+  to {
+    opacity: 1;
+
+    transform: translateY(0);
+  }
+}
+
+/* =========================================================
+   GENERAL SECTION STYLES
    ========================================================= */
 
 .user-route-location-section,
-.user-route-waypoints-section {
+.user-route-waypoints-section,
+.user-bus-search-section {
+  position: relative;
+
   margin-bottom: 18px;
 }
 
 .user-route-location-section > label,
-.user-route-waypoints-section > .user-route-section-title {
+.user-bus-search-field > label {
   display: block;
 
-  margin-bottom: 8px;
+  margin-bottom: 7px;
 
   color: #cbd5e1;
 
-  font-size: 0.78rem;
+  font-size: 0.75rem;
+
   font-weight: 700;
 }
 
@@ -220,32 +342,31 @@
   color: #cbd5e1;
 
   font-size: 0.78rem;
+
   font-weight: 700;
+
+  line-height: 1.3;
 }
 
 .user-route-section-subtitle {
-  margin-bottom: 9px;
+  margin-top: 4px;
+
+  margin-bottom: 10px;
 
   color: #64748b;
 
   font-size: 0.7rem;
-  line-height: 1.4;
+
+  line-height: 1.45;
 }
 
 /* =========================================================
    NOMINATIM INPUT
    ========================================================= */
 
-/*
- * Your NominatimPlacePicker internally uses:
- *
- * .register-input-field
- *
- * Style it here so it fits the passenger panel.
- */
-
 .user-route-panel .register-input-field {
   width: 100%;
+
   min-height: 40px;
 
   box-sizing: border-box;
@@ -253,6 +374,7 @@
   padding: 9px 11px;
 
   border: 1px solid rgba(255, 255, 255, 0.1);
+
   border-radius: 9px;
 
   background: rgba(255, 255, 255, 0.045);
@@ -262,6 +384,7 @@
   outline: none;
 
   font-size: 0.82rem;
+
   font-weight: 500;
 
   transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
@@ -272,11 +395,463 @@
 }
 
 .user-route-panel .register-input-field:focus {
-  border-color: rgba(59, 130, 246, 0.65);
-
   background: rgba(255, 255, 255, 0.065);
 
+  border-color: rgba(59, 130, 246, 0.65);
+
   box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
+}
+
+/* =========================================================
+   CITY DROPDOWN WRAPPER
+   ========================================================= */
+
+.user-city-dropdown-wrapper {
+  position: relative;
+
+  width: 100%;
+}
+
+/* =========================================================
+   CITY INPUT BOX
+   ========================================================= */
+
+.user-city-input-box {
+  display: flex;
+
+  align-items: center;
+
+  gap: 8px;
+
+  min-height: 40px;
+
+  box-sizing: border-box;
+
+  padding: 7px 10px;
+
+  border: 1px solid rgba(255, 255, 255, 0.1);
+
+  border-radius: 9px;
+
+  background: rgba(255, 255, 255, 0.045);
+
+  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.user-city-input-box:focus-within {
+  background: rgba(255, 255, 255, 0.065);
+
+  border-color: rgba(59, 130, 246, 0.65);
+
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
+}
+
+.user-city-input {
+  flex: 1;
+
+  min-width: 0;
+
+  width: 100%;
+
+  border: none;
+
+  outline: none;
+
+  background: transparent;
+
+  color: #f8fafc;
+
+  font-size: 0.82rem;
+
+  font-weight: 500;
+}
+
+.user-city-input::placeholder {
+  color: #64748b;
+}
+
+/* =========================================================
+   INPUT CLEAR BUTTON
+   ========================================================= */
+
+.user-input-clear-btn {
+  width: 24px;
+  height: 24px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  flex-shrink: 0;
+
+  padding: 0;
+
+  border: none;
+
+  border-radius: 6px;
+
+  background: transparent;
+
+  color: #64748b;
+
+  cursor: pointer;
+
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.user-input-clear-btn:hover {
+  background: rgba(239, 68, 68, 0.1);
+
+  color: #f87171;
+}
+
+/* =========================================================
+   AUTOCOMPLETE DROPDOWN
+   ========================================================= */
+
+.user-dropdown-menu {
+  position: absolute;
+
+  top: calc(100% + 6px);
+
+  left: 0;
+  right: 0;
+
+  z-index: 5000;
+
+  max-height: 220px;
+
+  overflow-y: auto;
+
+  padding: 4px;
+
+  border: 1px solid rgba(255, 255, 255, 0.1);
+
+  border-radius: 10px;
+
+  background: rgba(15, 23, 42, 0.98);
+
+  backdrop-filter: blur(20px);
+
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.02);
+
+  scrollbar-width: thin;
+
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.user-dropdown-menu::-webkit-scrollbar {
+  width: 5px;
+}
+
+.user-dropdown-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.user-dropdown-menu::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+
+  border-radius: 999px;
+}
+
+.user-dropdown-item {
+  width: 100%;
+
+  display: flex;
+
+  align-items: center;
+
+  gap: 8px;
+
+  padding: 9px 10px;
+
+  border: none;
+
+  border-radius: 8px;
+
+  background: transparent;
+
+  color: #cbd5e1;
+
+  font-size: 0.75rem;
+
+  text-align: left;
+
+  cursor: pointer;
+
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.user-dropdown-item:hover,
+.user-dropdown-item.active {
+  background: rgba(59, 130, 246, 0.16);
+
+  color: #f8fafc;
+}
+
+.user-dropdown-item span {
+  min-width: 0;
+
+  overflow: hidden;
+
+  text-overflow: ellipsis;
+
+  white-space: nowrap;
+}
+
+.user-dropdown-empty {
+  padding: 12px 10px;
+
+  color: #64748b;
+
+  font-size: 0.7rem;
+
+  text-align: center;
+}
+
+/* =========================================================
+   BUS SEARCH FIELD
+   ========================================================= */
+
+.user-bus-search-field {
+  position: relative;
+
+  margin-bottom: 14px;
+}
+
+/* =========================================================
+   MATCHING BUS LIST
+   ========================================================= */
+
+.user-matching-buses {
+  margin-top: 16px;
+}
+
+.user-matching-buses .user-route-section-title {
+  margin-bottom: 3px;
+}
+
+.user-matching-buses .user-route-section-subtitle {
+  margin-bottom: 10px;
+}
+
+.user-matching-bus-card {
+  width: 100%;
+
+  display: block;
+
+  margin-top: 8px;
+
+  padding: 11px 12px;
+
+  border: 1px solid rgba(255, 255, 255, 0.08);
+
+  border-radius: 10px;
+
+  background: rgba(255, 255, 255, 0.035);
+
+  color: #f8fafc;
+
+  text-align: left;
+
+  cursor: pointer;
+
+  transition: background 0.18s ease, border-color 0.18s ease,
+    box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.user-matching-bus-card:hover {
+  background: rgba(59, 130, 246, 0.08);
+
+  border-color: rgba(59, 130, 246, 0.35);
+
+  transform: translateY(-1px);
+
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+}
+
+.user-matching-bus-card.selected {
+  background: rgba(59, 130, 246, 0.12);
+
+  border-color: rgba(59, 130, 246, 0.55);
+
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(59, 130, 246, 0.08);
+}
+
+.user-matching-bus-header {
+  display: flex;
+
+  align-items: center;
+  justify-content: space-between;
+
+  gap: 8px;
+
+  margin-bottom: 7px;
+}
+
+.user-matching-bus-number {
+  display: flex;
+
+  align-items: center;
+
+  gap: 7px;
+
+  min-width: 0;
+
+  color: #f8fafc;
+
+  font-size: 0.82rem;
+
+  font-weight: 700;
+}
+
+.user-bus-status-label {
+  flex-shrink: 0;
+
+  padding: 3px 7px;
+
+  border: 1px solid rgba(16, 185, 129, 0.22);
+
+  border-radius: 999px;
+
+  background: rgba(16, 185, 129, 0.08);
+
+  color: #34d399;
+
+  font-size: 0.6rem;
+
+  font-weight: 700;
+
+  text-transform: uppercase;
+}
+
+.user-matching-bus-route {
+  overflow: hidden;
+
+  color: #cbd5e1;
+
+  font-size: 0.74rem;
+
+  line-height: 1.4;
+
+  text-overflow: ellipsis;
+
+  white-space: nowrap;
+}
+
+.user-matching-bus-route-number {
+  margin-top: 5px;
+
+  color: #64748b;
+
+  font-size: 0.68rem;
+
+  font-weight: 600;
+}
+
+/* =========================================================
+   SELECTED BUS STATUS
+   ========================================================= */
+
+.user-selected-bus-status {
+  display: flex;
+
+  align-items: center;
+
+  gap: 9px;
+
+  margin-top: 12px;
+
+  padding: 10px;
+
+  border: 1px solid rgba(16, 185, 129, 0.2);
+
+  border-radius: 9px;
+
+  background: rgba(16, 185, 129, 0.07);
+}
+
+.user-selected-bus-status-icon {
+  width: 30px;
+  height: 30px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  flex-shrink: 0;
+
+  border-radius: 8px;
+
+  background: rgba(16, 185, 129, 0.12);
+
+  color: #34d399;
+}
+
+.user-selected-bus-status strong {
+  display: block;
+
+  color: #e2e8f0;
+
+  font-size: 0.75rem;
+}
+
+.user-selected-bus-status span {
+  display: block;
+
+  margin-top: 2px;
+
+  color: #64748b;
+
+  font-size: 0.66rem;
+}
+
+/* =========================================================
+   DIVIDER
+   ========================================================= */
+
+.user-planner-divider {
+  position: relative;
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: center;
+
+  margin: 18px 0;
+}
+
+.user-planner-divider::before {
+  content: "";
+
+  position: absolute;
+
+  left: 0;
+  right: 0;
+
+  height: 1px;
+
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.user-planner-divider span {
+  position: relative;
+
+  z-index: 1;
+
+  padding: 0 8px;
+
+  background: var(--user-panel-bg);
+
+  color: #475569;
+
+  font-size: 0.62rem;
+
+  font-weight: 700;
+
+  letter-spacing: 0.08em;
 }
 
 /* =========================================================
@@ -286,101 +861,41 @@
 .user-current-location-btn {
   width: 100%;
 
-  margin-top: 8px;
-
   min-height: 36px;
 
   display: flex;
   align-items: center;
   justify-content: center;
+
   gap: 7px;
 
+  margin-top: 8px;
+
+  padding: 8px 10px;
+
   border: 1px solid rgba(59, 130, 246, 0.22);
+
   border-radius: 9px;
 
   background: rgba(59, 130, 246, 0.08);
 
   color: #60a5fa;
 
-  font-size: 0.75rem;
+  font-size: 0.74rem;
+
   font-weight: 600;
 
   cursor: pointer;
 
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
 }
 
 .user-current-location-btn:hover {
   background: rgba(59, 130, 246, 0.16);
+
   border-color: rgba(59, 130, 246, 0.4);
-}
 
-/* =========================================================
-   COORDINATE INPUTS
-   ========================================================= */
-
-.user-coordinate-row {
-  display: grid;
-
-  grid-template-columns: 1fr 1fr auto;
-
-  gap: 6px;
-
-  margin-top: 7px;
-}
-
-.user-coordinate-input {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-
-  padding: 8px 9px;
-
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-
-  background: rgba(255, 255, 255, 0.035);
-
-  color: #cbd5e1;
-
-  outline: none;
-
-  font-size: 0.7rem;
-}
-
-.user-coordinate-input::placeholder {
-  color: #475569;
-}
-
-.user-coordinate-input:focus {
-  border-color: rgba(59, 130, 246, 0.45);
-
-  background: rgba(255, 255, 255, 0.055);
-}
-
-.user-coordinate-btn {
-  min-width: 44px;
-
-  padding: 8px 10px;
-
-  border: 1px solid rgba(59, 130, 246, 0.3);
-  border-radius: 8px;
-
-  background: rgba(59, 130, 246, 0.12);
-
-  color: #60a5fa;
-
-  font-size: 0.7rem;
-  font-weight: 700;
-
-  cursor: pointer;
-
-  transition: all 0.2s ease;
-}
-
-.user-coordinate-btn:hover {
-  background: rgba(59, 130, 246, 0.22);
-  border-color: rgba(59, 130, 246, 0.55);
+  transform: translateY(-1px);
 }
 
 /* =========================================================
@@ -390,32 +905,38 @@
 .user-add-waypoint-btn {
   width: 100%;
 
-  margin-top: 8px;
-
   min-height: 36px;
 
+  margin-top: 8px;
+
+  padding: 8px 12px;
+
   border: 1px solid rgba(139, 92, 246, 0.3);
+
   border-radius: 9px;
 
   background: rgba(139, 92, 246, 0.1);
 
   color: #c4b5fd;
 
-  font-size: 0.75rem;
+  font-size: 0.74rem;
+
   font-weight: 700;
 
   cursor: pointer;
 
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
 }
 
 .user-add-waypoint-btn:hover:not(:disabled) {
   background: rgba(139, 92, 246, 0.2);
+
   border-color: rgba(139, 92, 246, 0.5);
 }
 
 .user-add-waypoint-btn:disabled {
   opacity: 0.4;
+
   cursor: not-allowed;
 }
 
@@ -425,7 +946,9 @@
 
 .user-waypoints-list {
   display: flex;
+
   flex-direction: column;
+
   gap: 7px;
 
   margin-top: 10px;
@@ -444,17 +967,19 @@
   padding: 9px 10px;
 
   border: 1px solid rgba(255, 255, 255, 0.08);
+
   border-radius: 9px;
 
   background: rgba(255, 255, 255, 0.035);
 
   cursor: grab;
 
-  transition: all 0.18s ease;
+  transition: background 0.18s ease, border-color 0.18s ease;
 }
 
 .user-waypoint-item:hover {
   background: rgba(255, 255, 255, 0.06);
+
   border-color: rgba(139, 92, 246, 0.3);
 }
 
@@ -465,10 +990,17 @@
 .user-waypoint-item strong {
   display: block;
 
+  overflow: hidden;
+
   color: #e2e8f0;
 
   font-size: 0.75rem;
+
   font-weight: 600;
+
+  text-overflow: ellipsis;
+
+  white-space: nowrap;
 }
 
 .user-waypoint-item span {
@@ -482,8 +1014,6 @@
 }
 
 .user-waypoint-remove-btn {
-  flex-shrink: 0;
-
   width: 27px;
   height: 27px;
 
@@ -491,9 +1021,12 @@
   align-items: center;
   justify-content: center;
 
+  flex-shrink: 0;
+
   padding: 0;
 
   border: 1px solid rgba(255, 255, 255, 0.08);
+
   border-radius: 7px;
 
   background: rgba(255, 255, 255, 0.035);
@@ -502,12 +1035,14 @@
 
   cursor: pointer;
 
-  transition: all 0.18s ease;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
 
 .user-waypoint-remove-btn:hover {
   background: rgba(239, 68, 68, 0.12);
+
   border-color: rgba(239, 68, 68, 0.3);
+
   color: #f87171;
 }
 
@@ -517,6 +1052,7 @@
   padding: 10px;
 
   border: 1px dashed rgba(255, 255, 255, 0.08);
+
   border-radius: 9px;
 
   color: #475569;
@@ -530,7 +1066,7 @@
    SWAP BUTTON
    ========================================================= */
 
-.user-route-panel > .user-swap-btn {
+.user-route-panel .user-swap-btn {
   width: 100%;
 
   min-height: 38px;
@@ -538,31 +1074,36 @@
   display: flex;
   align-items: center;
   justify-content: center;
+
   gap: 7px;
 
+  margin-bottom: 4px;
+
   padding: 8px 12px;
+
+  border: 1px solid rgba(255, 255, 255, 0.1);
 
   border-radius: 9px;
 
   background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.1);
 
   color: #94a3b8;
 
   font-size: 0.75rem;
+
   font-weight: 600;
 
   cursor: pointer;
 
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
-.user-route-panel > .user-swap-btn:hover {
+.user-route-panel .user-swap-btn:hover {
   background: rgba(59, 130, 246, 0.12);
-  color: #60a5fa;
+
   border-color: rgba(59, 130, 246, 0.35);
 
-  transform: none;
+  color: #60a5fa;
 }
 
 /* =========================================================
@@ -574,15 +1115,19 @@
 
   padding: 10px 12px;
 
+  border: 1px solid rgba(59, 130, 246, 0.18);
+
   border-radius: 9px;
 
   background: rgba(59, 130, 246, 0.08);
-  border: 1px solid rgba(59, 130, 246, 0.18);
 
   color: #60a5fa;
 
   font-size: 0.72rem;
+
   font-weight: 600;
+
+  line-height: 1.4;
 
   text-align: center;
 }
@@ -596,14 +1141,16 @@
 
   padding: 10px 12px;
 
+  border: 1px solid rgba(239, 68, 68, 0.18);
+
   border-radius: 9px;
 
   background: rgba(239, 68, 68, 0.08);
-  border: 1px solid rgba(239, 68, 68, 0.18);
 
   color: #fca5a5;
 
   font-size: 0.72rem;
+
   line-height: 1.4;
 }
 
@@ -611,39 +1158,80 @@
    ROUTE STATUS
    ========================================================= */
 
-.user-route-panel .user-route-status-bar {
+.user-route-status-bar {
+  display: flex;
+
+  align-items: center;
+  justify-content: space-between;
+
+  gap: 10px;
+
   margin-top: 12px;
 
   padding-top: 12px;
 
   border-top: 1px solid rgba(255, 255, 255, 0.07);
-
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-
-  gap: 10px;
 }
 
-.user-route-panel .user-route-info-badge {
+.user-route-info-badge {
+  min-width: 0;
+
   display: flex;
+
   align-items: center;
 
   gap: 6px;
 
-  min-width: 0;
+  color: #94a3b8;
+
+  font-size: 0.7rem;
+
+  font-weight: 500;
+}
+
+.user-route-info-badge span {
+  overflow: hidden;
+
+  text-overflow: ellipsis;
+
+  white-space: nowrap;
+}
+
+/* =========================================================
+   CLEAR BUTTON
+   ========================================================= */
+
+.user-clear-filter-btn {
+  display: inline-flex;
+
+  align-items: center;
+  justify-content: center;
+
+  flex-shrink: 0;
+
+  gap: 4px;
+
+  padding: 4px 7px;
+
+  border: none;
+
+  border-radius: 6px;
+
+  background: transparent;
 
   color: #94a3b8;
 
   font-size: 0.7rem;
-  font-weight: 500;
+
+  cursor: pointer;
+
+  transition: background 0.18s ease, color 0.18s ease;
 }
 
-.user-route-panel .user-route-info-badge span {
-  overflow: hidden;
+.user-clear-filter-btn:hover {
+  background: rgba(239, 68, 68, 0.1);
 
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: #f87171;
 }
 
 /* =========================================================
@@ -659,12 +1247,18 @@
   z-index: 2000;
 
   display: flex;
+
   align-items: center;
+  justify-content: center;
+
   gap: 8px;
+
+  min-height: 42px;
 
   padding: 10px 16px;
 
   border: 1px solid rgba(255, 255, 255, 0.12);
+
   border-radius: 12px;
 
   background: rgba(15, 23, 42, 0.88);
@@ -674,11 +1268,13 @@
   color: #f8fafc;
 
   font-size: 0.84rem;
+
   font-weight: 600;
 
   cursor: pointer;
 
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease,
+    transform 0.2s ease;
 
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
 }
@@ -696,13 +1292,63 @@
 /* =========================================================
    OLD ACTIVE BUS PANEL
    =========================================================
-   Kept here so any remaining components don't break,
-   but it is no longer rendered by the current
-   UserDashboard JSX.
+
+   No longer rendered by the current UserDashboard.
 */
 
 .user-active-buses-panel {
   display: none;
+}
+
+.user-route-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+
+  margin-top: 12px;
+  padding: 11px 12px;
+
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 10px;
+
+  background: rgba(245, 158, 11, 0.08);
+
+  color: #fbbf24;
+}
+
+.user-route-warning > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.user-route-warning strong {
+  display: block;
+
+  color: #fbbf24;
+
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.user-route-warning span {
+  display: block;
+
+  margin-top: 3px;
+
+  color: #fcd34d;
+
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
+.user-route-warning small {
+  display: block;
+
+  margin-top: 4px;
+
+  color: #a16207;
+
+  font-size: 0.66rem;
 }
 
 /* =========================================================
@@ -713,6 +1359,12 @@
   .user-route-panel-toggle {
     top: 12px;
     left: 12px;
+
+    min-height: 40px;
+
+    padding: 9px 12px;
+
+    font-size: 0.76rem;
   }
 
   .user-route-panel {
@@ -724,29 +1376,25 @@
     width: auto;
     max-width: none;
 
-    border-radius: 16px;
-
     padding: 15px;
+
+    border-radius: 16px;
   }
 
   .user-owner-portal-btn {
     top: auto;
     right: 12px;
     bottom: 12px;
-  }
 
-  .user-coordinate-row {
-    grid-template-columns: 1fr 1fr auto;
-  }
-}
+    min-height: 40px;
 
-@media (max-width: 480px) {
-  .user-route-panel-toggle {
     padding: 9px 12px;
 
     font-size: 0.76rem;
   }
+}
 
+@media (max-width: 480px) {
   .user-route-panel {
     padding: 13px;
   }
@@ -759,17 +1407,29 @@
     font-size: 0.68rem;
   }
 
-  .user-coordinate-row {
-    grid-template-columns: 1fr 1fr;
+  .user-planner-tab {
+    min-height: 36px;
+
+    padding: 7px 8px;
+
+    font-size: 0.69rem;
   }
 
-  .user-coordinate-btn {
-    grid-column: span 2;
-    width: 100%;
+  .user-matching-bus-card {
+    padding: 10px;
+  }
+
+  .user-matching-bus-number {
+    font-size: 0.78rem;
+  }
+
+  .user-matching-bus-route {
+    font-size: 0.7rem;
   }
 
   .user-owner-portal-btn {
-    padding: 9px 12px;
-    font-size: 0.76rem;
+    padding: 8px 10px;
+
+    font-size: 0.72rem;
   }
 }

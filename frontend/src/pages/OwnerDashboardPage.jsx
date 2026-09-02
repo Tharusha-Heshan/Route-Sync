@@ -26,12 +26,15 @@ export default function OwnerDashboardPage() {
     middleStops: [],
     stops: [],
   });
+  const [liveBusPosition, setLiveBusPosition] = useState(null);
   const [previewRoute, setPreviewRoute] = useState(null);
   const [routeStats, setRouteStats] = useState({
     distance: null,
     duration: null,
     loading: false,
   });
+
+  const [ownerLoggedIn, setOwnerLoggedIn] = useState(false);
 
   const handleOwnerRegistered = useCallback((info) => {
     console.log("Bus registered/loaded:", info);
@@ -44,6 +47,10 @@ export default function OwnerDashboardPage() {
   // Update real-time route path on map preview as owner types/selects stops
   const handlePathChange = useCallback((data) => {
     setPathData(data);
+  }, []);
+
+  const handleLocationChange = useCallback((position) => {
+    setLiveBusPosition(position);
   }, []);
 
   useEffect(() => {
@@ -231,6 +238,19 @@ export default function OwnerDashboardPage() {
     };
   }, [pathData]);
 
+  const ownerBusForMap =
+    pathData.busId && liveBusPosition
+      ? [
+          {
+            id: pathData.busId,
+            plateNumber: pathData.plateNumber,
+            routeNumber: pathData.routeNumber,
+            active: true,
+            latitude: liveBusPosition.lat,
+            longitude: liveBusPosition.lng,
+          },
+        ]
+      : [];
   return (
     <div className="owner-dashboard-page">
       {/* Top sticky nav bar */}
@@ -250,88 +270,127 @@ export default function OwnerDashboardPage() {
       </div>
 
       {/* Main Content Area: Split 2-Column Desktop View */}
-      <div className="owner-main-content">
+      <div
+        className={`owner-main-content ${
+          ownerLoggedIn ? "owner-authenticated" : "owner-unauthenticated"
+        }`}
+      >
         {/* Left Column: Owner Dashboard / Form */}
         <div className="owner-left-column">
           <OwnerDashboardPanel
             key={refreshTrigger}
-            onRegistered={handleOwnerRegistered}
+            onRegistered={(info) => {
+              setOwnerLoggedIn(true);
+              handleOwnerRegistered(info);
+            }}
             onDataDeleted={handleDataReset}
             onPathChange={handlePathChange}
+            onLocationChange={handleLocationChange}
+            onSignedOut={() => {
+              setOwnerLoggedIn(false);
+
+              setLiveBusPosition(null);
+
+              setPathData({
+                plateNumber: "",
+                routeNumber: "",
+                originCity: "",
+                destinationCity: "",
+                originLocation: null,
+                destinationLocation: null,
+                middleStops: [],
+                stops: [],
+              });
+
+              setPreviewRoute(null);
+
+              setRouteStats({
+                distance: null,
+                duration: null,
+                loading: false,
+              });
+            }}
           />
         </div>
 
-        {/* Right Column: Real-time Live Google Map Route Preview */}
-        <div className="owner-right-column">
-          <div className="route-preview-header">
-            <div className="route-preview-title-container">
-              <Navigation size={18} style={{ color: "#3b82f6" }} />
-              <span className="route-preview-title">
-                Live Route Path Preview
-              </span>
-            </div>
-            <div className="route-stats-group">
-              {routeStats.loading && (
-                <span className="route-stat-badge loading">
-                  <RefreshCw
-                    size={10}
-                    style={{ animation: "spin 1s linear infinite" }}
-                  />{" "}
-                  Calculating road path...
-                </span>
-              )}
-              {!routeStats.loading && routeStats.distance && (
-                <span className="route-stat-badge distance">
-                  <Route size={12} /> {routeStats.distance}
-                </span>
-              )}
-              {!routeStats.loading && routeStats.duration && (
-                <span className="route-stat-badge duration">
-                  <Clock size={12} /> {routeStats.duration}
-                </span>
-              )}
-              {pathData.stops.length >= 2 && (
-                <span className="route-preview-badge">
-                  {pathData.stops.length} stops active
-                </span>
-              )}
-            </div>
-          </div>
+        {/* Only show the map after authentication */}
+        {ownerLoggedIn && (
+          <div className="owner-right-column">
+            <div className="route-preview-header">
+              <div className="route-preview-title-container">
+                <Navigation size={18} style={{ color: "#3b82f6" }} />
 
-          {/* Connected stops pill bar */}
-          {pathData.stops.length > 0 && (
-            <div className="route-stops-bar">
-              {pathData.stops.map((stop, idx) => (
-                <React.Fragment key={idx}>
-                  {idx > 0 && <span className="route-stop-arrow">→</span>}
+                <span className="route-preview-title">
+                  Live Route Path Preview
+                </span>
+              </div>
 
-                  <span
-                    className={`route-stop-pill ${
-                      idx === 0
-                        ? "origin"
-                        : idx === pathData.stops.length - 1
-                        ? "destination"
-                        : "intermediate"
-                    }`}
-                  >
-                    {idx === 0
-                      ? "A: "
-                      : idx === pathData.stops.length - 1
-                      ? "B: "
-                      : `${idx}: `}
-
-                    {stop.cityName || stop.placeName || "Unknown location"}
+              <div className="route-stats-group">
+                {routeStats.loading && (
+                  <span className="route-stat-badge loading">
+                    <RefreshCw
+                      size={10}
+                      style={{ animation: "spin 1s linear infinite" }}
+                    />
+                    Calculating road path...
                   </span>
-                </React.Fragment>
-              ))}
-            </div>
-          )}
+                )}
 
-          {/* Map Viewport Container */}
-          <div className="owner-map-wrapper">
-            <BusMap buses={[]} selectedRoute={previewRoute} />
+                {!routeStats.loading && routeStats.distance && (
+                  <span className="route-stat-badge distance">
+                    <Route size={12} />
+                    {routeStats.distance}
+                  </span>
+                )}
+
+                {!routeStats.loading && routeStats.duration && (
+                  <span className="route-stat-badge duration">
+                    <Clock size={12} />
+                    {routeStats.duration}
+                  </span>
+                )}
+
+                {pathData.stops.length >= 2 && (
+                  <span className="route-preview-badge">
+                    {pathData.stops.length} stops active
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {pathData.stops.length > 0 && (
+              <div className="route-stops-bar">
+                {pathData.stops.map((stop, idx) => (
+                  <React.Fragment key={idx}>
+                    {idx > 0 && <span className="route-stop-arrow">→</span>}
+
+                    <span
+                      className={`route-stop-pill ${
+                        idx === 0
+                          ? "origin"
+                          : idx === pathData.stops.length - 1
+                          ? "destination"
+                          : "intermediate"
+                      }`}
+                    >
+                      {idx === 0
+                        ? "A: "
+                        : idx === pathData.stops.length - 1
+                        ? "B: "
+                        : `${idx}: `}
+
+                      {stop.cityName || stop.placeName || "Unknown location"}
+                    </span>
+                  </React.Fragment>
+                ))}
+              </div>
+            )}
+
+            <div className="owner-map-wrapper">
+              <BusMap buses={ownerBusForMap} selectedRoute={previewRoute} />
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

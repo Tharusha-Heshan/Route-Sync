@@ -120,6 +120,9 @@ export default function BusMap({
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const polylineRef = useRef(null);
+  const debugConnectionRef = useRef(null);
+  const debugPassengerMarkerRef = useRef(null);
+  const debugRoutePointMarkerRef = useRef(null);
   const stopMarkersRef = useRef([]);
   const userMarkerRef = useRef(null);
   const destMarkerRef = useRef(null);
@@ -291,6 +294,103 @@ export default function BusMap({
       }
       map.fitBounds(bounds, { top: 60, bottom: 60, left: 60, right: 60 });
     }
+  }, [selectedRoute, mapLoaded]);
+
+  // Debug: show passenger location -> nearest point on bus route
+  useEffect(() => {
+    if (!mapLoaded || !mapInstanceRef.current || !window.google) {
+      return;
+    }
+
+    const map = mapInstanceRef.current;
+    const googleMaps = window.google.maps;
+
+    // Clear previous debug line
+    if (debugConnectionRef.current) {
+      debugConnectionRef.current.setMap(null);
+      debugConnectionRef.current = null;
+    }
+
+    // Clear previous passenger debug marker
+    if (debugPassengerMarkerRef.current) {
+      debugPassengerMarkerRef.current.setMap(null);
+      debugPassengerMarkerRef.current = null;
+    }
+
+    // Clear previous route-point debug marker
+    if (debugRoutePointMarkerRef.current) {
+      debugRoutePointMarkerRef.current.setMap(null);
+      debugRoutePointMarkerRef.current = null;
+    }
+
+    const debugConnection = selectedRoute?.debugConnection;
+
+    if (
+      !debugConnection ||
+      !debugConnection.passenger ||
+      !debugConnection.nearestRoutePoint
+    ) {
+      return;
+    }
+
+    const passengerPosition = {
+      lat: Number(debugConnection.passenger.latitude),
+      lng: Number(debugConnection.passenger.longitude),
+    };
+
+    const nearestRoutePosition = {
+      lat: Number(debugConnection.nearestRoutePoint.latitude),
+      lng: Number(debugConnection.nearestRoutePoint.longitude),
+    };
+
+    if (
+      !Number.isFinite(passengerPosition.lat) ||
+      !Number.isFinite(passengerPosition.lng) ||
+      !Number.isFinite(nearestRoutePosition.lat) ||
+      !Number.isFinite(nearestRoutePosition.lng)
+    ) {
+      return;
+    }
+
+    // Passenger marker
+    debugPassengerMarkerRef.current = new googleMaps.Marker({
+      position: passengerPosition,
+      map,
+      title: "Passenger location",
+      icon: {
+        path: googleMaps.SymbolPath.CIRCLE,
+        scale: 7,
+        fillColor: "#3b82f6",
+        fillOpacity: 1,
+        strokeColor: "#ffffff",
+        strokeWeight: 2,
+      },
+    });
+
+    // Nearest route point marker
+    debugRoutePointMarkerRef.current = new googleMaps.Marker({
+      position: nearestRoutePosition,
+      map,
+      title: "Nearest point on bus route",
+      icon: {
+        path: googleMaps.SymbolPath.CIRCLE,
+        scale: 6,
+        fillColor: "#f59e0b",
+        fillOpacity: 1,
+        strokeColor: "#ffffff",
+        strokeWeight: 2,
+      },
+    });
+
+    // Connection line
+    debugConnectionRef.current = new googleMaps.Polyline({
+      path: [passengerPosition, nearestRoutePosition],
+      geodesic: true,
+      strokeColor: "#f59e0b",
+      strokeOpacity: 0.9,
+      strokeWeight: 3,
+      map,
+    });
   }, [selectedRoute, mapLoaded]);
 
   // 3. Render User Location Marker & FlyTo

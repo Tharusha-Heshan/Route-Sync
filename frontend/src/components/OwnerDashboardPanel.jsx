@@ -20,6 +20,8 @@ export default function OwnerDashboardPanel({
   onRegistered,
   onDataDeleted,
   onPathChange,
+  onLocationChange,
+  onSignedOut,
 }) {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -143,16 +145,21 @@ export default function OwnerDashboardPanel({
     ].filter(Boolean);
 
     onPathChange({
+      busId: registeredBus?.busId || null,
+
       plateNumber,
       routeNumber,
       originCity,
       destinationCity,
+
       originLocation,
       destinationLocation,
+
       middleStops,
       stops,
     });
   }, [
+    registeredBus?.busId,
     originCity,
     destinationCity,
     originLocation,
@@ -206,6 +213,28 @@ export default function OwnerDashboardPanel({
         setRegisteredBus(data);
         setIsSharing(data.active);
 
+        // Restore the saved route into the route state.
+        setPlateNumber(data.plateNumber || "");
+        setRouteNumber(data.routeNumber || "");
+
+        setOriginCity(data.originCity || "");
+        setDestinationCity(data.destinationCity || "");
+
+        setOriginLocation(data.originLocation || null);
+        setDestinationLocation(data.destinationLocation || null);
+
+        // Backend returns "waypoints".
+        // The panel internally stores them as middleStops.
+        setMiddleStops(
+          Array.isArray(data.waypoints)
+            ? data.waypoints.map((waypoint) => ({
+                location: waypoint.location || waypoint,
+              }))
+            : []
+        );
+
+        setNewMiddleLocation(null);
+
         if (onRegistered) {
           onRegistered(data);
         }
@@ -225,21 +254,22 @@ export default function OwnerDashboardPanel({
     }
   };
 
-  /*
-   * -------------------------------------------------
-   * GPS
-   * -------------------------------------------------
-   */
   useEffect(() => {
-    if (!registeredBus || !registeredBus.active) {
+    if (!registeredBus) {
       stopGps();
       return;
     }
 
-    startGps();
+    if (registeredBus.active) {
+      startGps();
+    } else {
+      stopGps();
+    }
 
-    return () => stopGps();
-  }, [registeredBus]);
+    return () => {
+      stopGps();
+    };
+  }, [registeredBus?.busId, registeredBus?.active]);
 
   const startGps = () => {
     if (!navigator.geolocation) {
@@ -247,27 +277,57 @@ export default function OwnerDashboardPanel({
       return;
     }
 
+    /*
+     * Prevent duplicate GPS watchers.
+     */
+    if (watchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+
     const id = navigator.geolocation.watchPosition(
       (pos) => {
-        setCurrentPos({
+        const position = {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
-        });
+        };
+
+        setCurrentPos(position);
+
+        if (onLocationChange) {
+          onLocationChange(position);
+        }
 
         setGpsError(null);
-        setIsSharing(true);
+
+        /*
+         * GPS success confirms that location sharing
+         * is actually working.
+         *
+         * The button itself is controlled by the
+         * server toggle, not this callback.
+         */
       },
       (err) => {
         let msg = "Position unavailable.";
 
         if (err.code === 1) {
           msg = "Location permission denied.";
+        } else if (err.code === 2) {
+          msg = "Location unavailable.";
         } else if (err.code === 3) {
           msg = "Location timeout - retrying...";
         }
 
         setGpsError(msg);
-        setIsSharing(false);
+
+        /*
+         * Do NOT change isSharing here.
+         *
+         * isSharing represents the user's selected
+         * sharing state, not whether one GPS reading
+         * succeeded.
+         */
       },
       {
         enableHighAccuracy: true,
@@ -282,7 +342,6 @@ export default function OwnerDashboardPanel({
   const stopGps = () => {
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
-
       watchIdRef.current = null;
     }
 
@@ -291,7 +350,11 @@ export default function OwnerDashboardPanel({
       postIntervalRef.current = null;
     }
 
-    setIsSharing(false);
+    setCurrentPos(null);
+
+    if (onLocationChange) {
+      onLocationChange(null);
+    }
   };
 
   /*
@@ -440,8 +503,9 @@ export default function OwnerDashboardPanel({
     }
 
     setIsToggling(true);
+    setError(null);
 
-    const nextState = !isSharing;
+    const nextState = !registeredBus.active;
 
     try {
       const token = await user.getIdToken();
@@ -460,22 +524,44 @@ export default function OwnerDashboardPanel({
         }
       );
 
-      if (res.ok) {
-        setRegisteredBus((prev) => ({
-          ...prev,
-          active: nextState,
-        }));
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
 
-        if (nextState) {
-          startGps();
-        } else {
-          stopGps();
-        }
-      } else {
-        console.warn("Failed to sync status toggle with server.");
+        throw new Error(data.error || `Server returned status ${res.status}`);
       }
+
+      /*
+       * Backend successfully changed the bus state.
+       *
+       * Update the UI immediately.
+       */
+      setRegisteredBus((prev) => ({
+        ...prev,
+        active: nextState,
+      }));
+
+      /*
+       * Update button state immediately.
+       *
+       * Do NOT wait for GPS callback.
+       */
+      setIsSharing(nextState);
+
+      if (!nextState) {
+        /*
+         * Stop browser GPS immediately.
+         */
+        stopGps();
+      }
+
+      /*
+       * When resuming, the registeredBus effect
+       * will start GPS after active=true is applied.
+       */
     } catch (err) {
       console.error("Toggle sync failed:", err);
+
+      setError(err.message || "Could not update location sharing.");
     } finally {
       setIsToggling(false);
     }
@@ -508,6 +594,9 @@ export default function OwnerDashboardPanel({
         stopGps();
 
         setRegisteredBus(null);
+        if (onLocationChange) {
+          onLocationChange(null);
+        }
         setShowDeleteModal(false);
 
         setPlateNumber("");
@@ -648,7 +737,51 @@ export default function OwnerDashboardPanel({
         </div>
 
         <button
-          onClick={() => signOut(auth)}
+          onClick={async () => {
+            try {
+              if (registeredBus && user && isSharing) {
+                const token = await user.getIdToken();
+
+                const response = await fetch(
+                  `/api/buses/${registeredBus.busId}/toggle-active`,
+                  {
+                    method: "PUT",
+                    headers: {
+                      "Content-Type": "application/json",
+                      Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({
+                      active: false,
+                    }),
+                  }
+                );
+
+                if (!response.ok) {
+                  console.warn(
+                    "Failed to turn off bus location sharing before sign out."
+                  );
+                }
+              }
+
+              stopGps();
+
+              await signOut(auth);
+
+              if (onSignedOut) {
+                onSignedOut();
+              }
+            } catch (error) {
+              console.error("Sign out failed:", error);
+
+              stopGps();
+
+              await signOut(auth);
+
+              if (onSignedOut) {
+                onSignedOut();
+              }
+            }
+          }}
           title="Sign out"
           className="owner-signout-btn"
         >

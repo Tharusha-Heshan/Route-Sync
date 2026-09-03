@@ -13,7 +13,6 @@ import {
   Compass,
   LocateFixed,
   GripVertical,
-  Search,
 } from "lucide-react";
 import "./UserDashboardPage.css";
 
@@ -33,14 +32,13 @@ function haversineDistanceMeters(lat1, lng1, lat2, lng2) {
 
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 
-  const [debugRouteConnection, setDebugRouteConnection] = useState(null);
-
   return R * c;
 }
 
 export default function UserDashboard() {
   const navigate = useNavigate();
 
+  const [debugRouteConnection, setDebugRouteConnection] = useState(null);
   // Live bus updates from WebSocket
   const { buses, status } = useWebSocket();
 
@@ -919,6 +917,7 @@ export default function UserDashboard() {
     if (!passengerLocation || !selectedRoute?.path) {
       setPassengerRouteDistance(null);
       setPassengerRouteWarning(null);
+      setDebugRouteConnection(null);
       return;
     }
 
@@ -986,11 +985,6 @@ export default function UserDashboard() {
       nearestRoutePoint,
     });
 
-    /*
-     * Maximum distance from the bus route that
-     * we consider the passenger to be "served"
-     * by this bus.
-     */
     const ROUTE_PROXIMITY_LIMIT = 1000;
 
     if (nearestDistance > ROUTE_PROXIMITY_LIMIT) {
@@ -1006,12 +1000,12 @@ export default function UserDashboard() {
     let isMounted = true;
 
     /*
-     * We need both:
-     *
-     * 1. Passenger location
+     * We need:
+     * 1. Passenger's selected boarding location
      * 2. Live selected bus location
+     * 3. Selected bus route
      */
-    if (!passengerLocation || !liveSelectedBus || passengerRouteWarning) {
+    if (!passengerLocation || !liveSelectedBus || !selectedRoute?.path) {
       setBusDistance(null);
       setBusEta(null);
       setBusEtaError(null);
@@ -1026,10 +1020,7 @@ export default function UserDashboard() {
     const passengerLongitude = Number(passengerLocation.longitude);
 
     /*
-     * Ignore invalid / uninitialized GPS coordinates.
-     *
-     * Your backend initially uses 0,0 before
-     * the owner's GPS updates the bus.
+     * Ignore invalid / uninitialized coordinates.
      */
     if (
       !Number.isFinite(busLatitude) ||
@@ -1039,15 +1030,56 @@ export default function UserDashboard() {
       (busLatitude === 0 && busLongitude === 0)
     ) {
       setBusEta(null);
+      setBusDistance(null);
       setBusEtaError("Waiting for the bus's live location...");
+      return;
+    }
+
+    /*
+     * Find the closest point on the selected bus route
+     * to the passenger's selected boarding location.
+     */
+    let nearestDistance = Infinity;
+    let nearestRoutePoint = null;
+
+    for (const point of selectedRoute.path) {
+      const routeLatitude = Number(point.latitude);
+      const routeLongitude = Number(point.longitude);
+
+      if (!Number.isFinite(routeLatitude) || !Number.isFinite(routeLongitude)) {
+        continue;
+      }
+
+      const distance = haversineDistanceMeters(
+        passengerLatitude,
+        passengerLongitude,
+        routeLatitude,
+        routeLongitude
+      );
+
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+
+        nearestRoutePoint = {
+          latitude: routeLatitude,
+          longitude: routeLongitude,
+        };
+      }
+    }
+
+    if (!nearestRoutePoint) {
+      setBusDistance(null);
+      setBusEta(null);
+      setBusEtaError("Could not find a point on the bus route.");
+      setBusEtaLoading(false);
       return;
     }
 
     /*
      * Rate limit Google Routes requests.
      *
-     * WebSocket updates every 2 seconds,
-     * but we only recalculate every 10 seconds.
+     * WebSocket updates may arrive every few seconds,
+     * but we only ask Google for a new ETA every 10 seconds.
      */
     const now = Date.now();
 
@@ -1071,14 +1103,23 @@ export default function UserDashboard() {
         const { Route: GoogleRoute } = await googleMaps.importLibrary("routes");
 
         const result = await GoogleRoute.computeRoutes({
+          /*
+           * START:
+           * Current live position of the bus
+           */
           origin: {
-            lat: passengerLatitude,
-            lng: passengerLongitude,
-          },
-
-          destination: {
             lat: busLatitude,
             lng: busLongitude,
+          },
+
+          /*
+           * DESTINATION:
+           * Closest point on the bus route to the
+           * passenger's selected boarding location
+           */
+          destination: {
+            lat: nearestRoutePoint.latitude,
+            lng: nearestRoutePoint.longitude,
           },
 
           travelMode: "DRIVING",
@@ -1105,6 +1146,7 @@ export default function UserDashboard() {
 
         setBusDistance(`${distanceKm.toFixed(1)} km`);
         setBusEta(`${totalMinutes} min`);
+
         setBusEtaLoading(false);
         setBusEtaError(null);
       } catch (error) {
@@ -1128,6 +1170,7 @@ export default function UserDashboard() {
     };
   }, [
     passengerLocation,
+    selectedRoute,
     liveSelectedBus?.latitude,
     liveSelectedBus?.longitude,
   ]);
@@ -1602,28 +1645,7 @@ export default function UserDashboard() {
                   {/* LIVE BUS INFORMATION */}
                   <div className="user-live-bus-info">
                     <div className="user-live-bus-info-row">
-                      <span>Bus status</span>
-
-                      <strong>
-                        {liveSelectedBus
-                          ? "Live location available"
-                          : "Waiting for location"}
-                      </strong>
-                    </div>
-
-                    {liveSelectedBus && (
-                      <div className="user-live-bus-info-row">
-                        <span>Current position</span>
-
-                        <strong>
-                          {Number(liveSelectedBus.latitude).toFixed(5)},{" "}
-                          {Number(liveSelectedBus.longitude).toFixed(5)}
-                        </strong>
-                      </div>
-                    )}
-
-                    <div className="user-live-bus-info-row">
-                      <span>Distance from you</span>
+                      <span>Distance to boarding point</span>
 
                       <strong>
                         {busEtaLoading

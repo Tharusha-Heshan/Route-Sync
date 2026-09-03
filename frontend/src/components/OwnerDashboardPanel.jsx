@@ -60,67 +60,6 @@ export default function OwnerDashboardPanel({
   const dragItem = useRef(null);
   const dragOverItem = useRef(null);
 
-  /*
-   * -------------------------------------------------
-   * TEST ROUTE
-   * -------------------------------------------------
-   */
-  const useTestRoute = () => {
-    const origin = {
-      placeId: "test-origin",
-      placeName: "Colombo Fort",
-      cityName: "Colombo",
-      latitude: 6.9334231,
-      longitude: 79.8530151,
-    };
-
-    const waypoint = {
-      placeId: "test-waypoint",
-      placeName: "Kadawatha",
-      cityName: "Kadawatha",
-      latitude: 7.003923,
-      longitude: 79.9546032,
-    };
-
-    const destination = {
-      placeId: "test-destination",
-      placeName: "Kandy",
-      cityName: "Kandy",
-      latitude: 7.2905715,
-      longitude: 80.6337262,
-    };
-
-    setPlateNumber("NB-1234");
-    setRouteNumber("01");
-
-    setOriginCity("Colombo");
-    setDestinationCity("Kandy");
-
-    setOriginLocation(origin);
-    setDestinationLocation(destination);
-
-    setMiddleStops([
-      {
-        location: waypoint,
-      },
-    ]);
-  };
-
-  /*
-   * -------------------------------------------------
-   * SEND ROUTE DEFINITION TO PARENT
-   * -------------------------------------------------
-   *
-   * This does NOT generate or save a route.
-   *
-   * It only sends:
-   *
-   * origin
-   * waypoint(s)
-   * destination
-   *
-   * to OwnerDashboardPage.
-   */
   useEffect(() => {
     if (!onPathChange) {
       return;
@@ -173,25 +112,6 @@ export default function OwnerDashboardPanel({
   /*
    * -------------------------------------------------
    * AUTHENTICATION
-   * -------------------------------------------------
-   */
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser);
-
-      if (currentUser) {
-        await loadMyBus(currentUser);
-      }
-
-      setAuthLoading(false);
-    });
-
-    return () => unsub();
-  }, []);
-
-  /*
-   * -------------------------------------------------
-   * LOAD OWNER BUS
    * -------------------------------------------------
    */
   const loadMyBus = async (currentUser) => {
@@ -255,6 +175,26 @@ export default function OwnerDashboardPanel({
   };
 
   useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser);
+
+      if (currentUser) {
+        await loadMyBus(currentUser);
+      }
+
+      setAuthLoading(false);
+    });
+
+    return () => unsub();
+  }, []);
+
+  /*
+   * -------------------------------------------------
+   * LOAD OWNER BUS
+   * -------------------------------------------------
+   */
+
+  useEffect(() => {
     if (!registeredBus) {
       stopGps();
       return;
@@ -299,14 +239,6 @@ export default function OwnerDashboardPanel({
         }
 
         setGpsError(null);
-
-        /*
-         * GPS success confirms that location sharing
-         * is actually working.
-         *
-         * The button itself is controlled by the
-         * server toggle, not this callback.
-         */
       },
       (err) => {
         let msg = "Position unavailable.";
@@ -320,14 +252,6 @@ export default function OwnerDashboardPanel({
         }
 
         setGpsError(msg);
-
-        /*
-         * Do NOT change isSharing here.
-         *
-         * isSharing represents the user's selected
-         * sharing state, not whether one GPS reading
-         * succeeded.
-         */
       },
       {
         enableHighAccuracy: true,
@@ -335,7 +259,6 @@ export default function OwnerDashboardPanel({
         maximumAge: 2000,
       }
     );
-
     watchIdRef.current = id;
   };
 
@@ -452,11 +375,6 @@ export default function OwnerDashboardPanel({
           originLocation,
           destinationLocation,
 
-          /*
-           * Save only the waypoint definitions.
-           *
-           * No generated road path is sent.
-           */
           middleStops: middleStops.map((stop) => {
             const loc = stop.location || stop;
 
@@ -1167,30 +1085,6 @@ export default function OwnerDashboardPanel({
                 Register Bus & Start Route
               </>
             )}
-          </button>
-
-          {/* =============================================
-              TEST ROUTE
-             ============================================= */}
-
-          <button
-            type="button"
-            onClick={useTestRoute}
-            style={{
-              width: "100%",
-              marginTop: "8px",
-              padding: "0.6rem",
-              borderRadius: "8px",
-              border: "1px dashed rgba(59, 130, 246, 0.4)",
-              background: "rgba(59, 130, 246, 0.08)",
-              color: "#60a5fa",
-              fontSize: "0.8rem",
-              fontWeight: 600,
-              cursor: "pointer",
-              transition: "all 0.2s ease",
-            }}
-          >
-            ⚡ Auto-Fill Test Route (Colombo → Kadawatha → Kandy)
           </button>
         </form>
       )}

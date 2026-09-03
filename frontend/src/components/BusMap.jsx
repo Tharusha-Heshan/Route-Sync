@@ -154,15 +154,6 @@ export default function BusMap({
 
         infoWindowRef.current = new InfoWindow();
 
-        if (onMapClick) {
-          map.addListener("click", (e) => {
-            onMapClick({
-              lat: e.latLng.lat(),
-              lng: e.latLng.lng(),
-            });
-          });
-        }
-
         mapInstanceRef.current = map;
         setMapLoaded(true);
       })
@@ -292,7 +283,7 @@ export default function BusMap({
           bounds.extend({ lat: stop.lat, lng: stop.lng })
         );
       }
-      map.fitBounds(bounds, { top: 60, bottom: 60, left: 60, right: 60 });
+      //map.fitBounds(bounds, { top: 60, bottom: 60, left: 60, right: 60 });
     }
   }, [selectedRoute, mapLoaded]);
 

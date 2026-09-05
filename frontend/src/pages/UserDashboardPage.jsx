@@ -109,7 +109,7 @@ export default function UserDashboard() {
   const dragItem = useRef(null);
   const dragOverItem = useRef(null);
 
-  // =========================================================
+  /// =========================================================
   // LOAD REGISTERED BUS LOCATION VALUES
   // =========================================================
 
@@ -129,19 +129,17 @@ export default function UserDashboard() {
 
         if (originsResponse.ok) {
           const origins = await originsResponse.json();
-
           setAvailableBusOrigins(Array.isArray(origins) ? origins : []);
         }
 
         if (destinationsResponse.ok) {
           const destinations = await destinationsResponse.json();
-
           setAvailableBusDestinations(
             Array.isArray(destinations) ? destinations : []
           );
         }
       } catch (error) {
-        console.warn("Failed to load registered bus locations:", error);
+        console.error("Failed to load bus locations:", error);
       }
     }
 
@@ -153,101 +151,112 @@ export default function UserDashboard() {
   }, []);
 
   // =========================================================
-  // DYNAMIC LIVE ORIGINS AND DESTINATIONS (API + WEBSOCKET)
-  // =========================================================
-
-  const combinedBusOrigins = useMemo(() => {
-    const set = new Set(availableBusOrigins);
-    buses.forEach((b) => {
-      if (b.active !== false) {
-        const name = b.originCity || b.originLocation?.cityName;
-        if (name) set.add(name);
-      }
-    });
-    return Array.from(set).sort();
-  }, [availableBusOrigins, buses]);
-
-  const combinedBusDestinations = useMemo(() => {
-    const set = new Set(availableBusDestinations);
-    buses.forEach((b) => {
-      if (b.active !== false) {
-        const name = b.destinationCity || b.destinationLocation?.cityName;
-        if (name) set.add(name);
-      }
-    });
-    return Array.from(set).sort();
-  }, [availableBusDestinations, buses]);
-
-  // =========================================================
-  // FILTER REGISTERED BUS ORIGINS (ONLY WHEN TYPING)
+  // FILTER BUS LOCATION SUGGESTIONS
   // =========================================================
 
   const filteredBusOrigins = useMemo(() => {
     const query = busOriginQuery.trim().toLowerCase();
-    if (!query) return [];
-    return combinedBusOrigins.filter((location) =>
+
+    if (!query) {
+      return availableBusOrigins;
+    }
+
+    return availableBusOrigins.filter((location) =>
       location.toLowerCase().includes(query)
     );
-  }, [combinedBusOrigins, busOriginQuery]);
-
-  // =========================================================
-  // FILTER REGISTERED BUS DESTINATIONS (ONLY WHEN TYPING)
-  // =========================================================
+  }, [availableBusOrigins, busOriginQuery]);
 
   const filteredBusDestinations = useMemo(() => {
     const query = busDestinationQuery.trim().toLowerCase();
-    if (!query) return [];
-    return combinedBusDestinations.filter((location) =>
+
+    if (!query) {
+      return availableBusDestinations;
+    }
+
+    return availableBusDestinations.filter((location) =>
       location.toLowerCase().includes(query)
     );
-  }, [combinedBusDestinations, busDestinationQuery]);
+  }, [availableBusDestinations, busDestinationQuery]);
 
   // =========================================================
-  // REAL-TIME ALL ACTIVE BUSES (WEBSOCKET STREAM)
+  // DISPLAY BUSES
   // =========================================================
 
-  const allActiveBuses = useMemo(() => {
-    // Only show live buses actively streaming GPS
-    return buses.filter((b) => b.active !== false);
-  }, [buses]);
-
-  // Dynamically filter showing buses based on search inputs (query or selected)
   const displayBuses = useMemo(() => {
-    const origFilter = (selectedBusOrigin || busOriginQuery)
-      .trim()
-      .toLowerCase();
-    const destFilter = (selectedBusDestination || busDestinationQuery)
-      .trim()
-      .toLowerCase();
-
-    // Unless a search filter is entered, do not show any buses
-    if (!origFilter && !destFilter) {
+    if (!selectedBusOrigin || !selectedBusDestination) {
       return [];
     }
 
-    return allActiveBuses.filter((bus) => {
-      const orig = (
-        bus.originCity ||
-        bus.originLocation?.cityName ||
-        ""
-      ).toLowerCase();
-      const dest = (
-        bus.destinationCity ||
-        bus.destinationLocation?.cityName ||
-        ""
-      ).toLowerCase();
+    // Merge registered bus information with its live WebSocket data
+    const mergedBuses = matchingBuses.map((bus) => {
+      const liveBus = buses.find((live) => live.id === bus.id);
 
-      const matchesOrig = !origFilter || orig.includes(origFilter);
-      const matchesDest = !destFilter || dest.includes(destFilter);
+      if (!liveBus) {
+        return {
+          ...bus,
+          distanceMeters: Infinity,
+          isLive: false,
+        };
+      }
 
-      return matchesOrig && matchesDest;
+      const latitude = Number(liveBus.latitude);
+      const longitude = Number(liveBus.longitude);
+
+      const isValidLocation =
+        Number.isFinite(latitude) &&
+        Number.isFinite(longitude) &&
+        !(latitude === 0 && longitude === 0);
+
+      return {
+        ...bus,
+        ...liveBus,
+        isLive: liveBus.active !== false,
+        hasLiveLocation: isValidLocation,
+      };
     });
+
+    // No passenger location yet, so keep registered bus order
+    if (!passengerLocation) {
+      return mergedBuses;
+    }
+
+    const passengerLat = Number(passengerLocation.latitude);
+    const passengerLng = Number(passengerLocation.longitude);
+
+    if (!Number.isFinite(passengerLat) || !Number.isFinite(passengerLng)) {
+      return mergedBuses;
+    }
+
+    // Calculate distance from passenger to each live bus
+    return mergedBuses
+      .map((bus) => {
+        const busLat = Number(bus.latitude);
+        const busLng = Number(bus.longitude);
+
+        const hasValidLocation =
+          Number.isFinite(busLat) &&
+          Number.isFinite(busLng) &&
+          !(busLat === 0 && busLng === 0);
+
+        const distanceMeters = hasValidLocation
+          ? haversineDistanceMeters(passengerLat, passengerLng, busLat, busLng)
+          : Infinity;
+
+        return {
+          ...bus,
+          distanceMeters,
+          hasLiveLocation: hasValidLocation,
+        };
+      })
+      .sort((busA, busB) => {
+        return busA.distanceMeters - busB.distanceMeters;
+      });
   }, [
-    allActiveBuses,
+    matchingBuses,
+    buses,
     selectedBusOrigin,
-    busOriginQuery,
     selectedBusDestination,
-    busDestinationQuery,
+    passengerLocation,
   ]);
 
   // =========================================================
@@ -1453,9 +1462,8 @@ export default function UserDashboard() {
 
                   {displayBuses.length > 0 ? (
                     displayBuses.map((bus) => {
-                      const isLive = buses.some(
-                        (b) => b.id === bus.id && b.active !== false
-                      );
+                      const isLive = bus.isLive;
+
                       return (
                         <button
                           type="button"
@@ -1874,7 +1882,7 @@ export default function UserDashboard() {
             ? [liveSelectedBus]
             : selectedBus
             ? []
-            : displayBuses.filter((b) => b.latitude && b.longitude)
+            : displayBuses.filter((b) => b.hasLiveLocation)
         }
         selectedRoute={debugSelectedRoute}
       />

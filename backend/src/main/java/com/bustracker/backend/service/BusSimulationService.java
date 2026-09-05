@@ -258,9 +258,6 @@ public class BusSimulationService {
         runSimulation();
     }
 
-    /*
-     * Simple immutable representation of a live position.
-     */
     public record LiveLocation(
             double latitude,
             double longitude,

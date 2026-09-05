@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { loadGoogleMaps } from "../lib/loadGoogleMaps";
+import { loadGoogleMaps } from "../../lib/loadGoogleMaps";
 import "./BusMap.css";
 
 const DARK_MAP_STYLE = [

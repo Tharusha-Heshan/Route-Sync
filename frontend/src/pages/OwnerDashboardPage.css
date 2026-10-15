@@ -387,32 +387,124 @@
 }
 
 /* =========================================================
+     SIMULATE PATH BUTTON
+     ========================================================= */
+
+.route-simulate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+
+  padding: 5px 12px;
+
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  border-radius: 7px;
+
+  background: rgba(59, 130, 246, 0.1);
+  color: #3b82f6;
+
+  font-size: 0.75rem;
+  font-weight: 600;
+
+  white-space: nowrap;
+
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.route-simulate-btn:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(59, 130, 246, 0.5);
+}
+
+.route-simulate-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.route-h3-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  padding: 6px 12px;
+
+  border: 1px solid rgba(250, 204, 21, 0.3);
+  border-radius: 7px;
+
+  background: rgba(250, 204, 21, 0.08);
+  color: #facc15;
+
+  font-size: 0.75rem;
+  font-weight: 600;
+
+  white-space: nowrap;
+
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.route-h3-toggle-btn:hover {
+  background: rgba(250, 204, 21, 0.18);
+  border-color: rgba(250, 204, 21, 0.6);
+}
+
+.route-h3-toggle-btn.active {
+  background: rgba(250, 204, 21, 0.28);
+  border-color: #facc15;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.35);
+}
+
+/* =========================================================
      RESPONSIVE
      ========================================================= */
 
+/* ---------- Wide desktops to medium laptops ---------- */
 @media (max-width: 1100px) {
   .owner-main-content.owner-authenticated {
     grid-template-columns: 360px minmax(0, 1fr);
   }
 
   .owner-right-column {
-    height: 580px;
+    height: 560px;
   }
 }
 
-@media (max-width: 900px) {
+/* ---------- Narrow laptops / landscape tablets ---------- */
+@media (max-width: 960px) {
+  .owner-main-content.owner-authenticated {
+    grid-template-columns: 320px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .owner-main-content {
+    max-width: 100%;
+  }
+
+  .owner-right-column {
+    height: 520px;
+  }
+}
+
+/* ---------- Tablets portrait – stack to single column ---------- */
+@media (max-width: 768px) {
   .owner-main-content.owner-authenticated {
     display: flex;
     flex-direction: column;
+    gap: 14px;
   }
 
   .owner-left-column {
     width: 100%;
+    max-width: 560px;
+    margin: 0 auto;
   }
 
   .owner-right-column {
     width: 100%;
-    height: 550px;
+    max-width: 560px;
+    margin: 0 auto;
+    height: 480px;
   }
 
   .owner-main-content.owner-unauthenticated {
@@ -420,13 +512,14 @@
   }
 }
 
+/* ---------- Large phones ---------- */
 @media (max-width: 600px) {
   .owner-nav-bar {
-    padding: 0.8rem 1rem;
+    padding: 0.65rem 0.8rem;
   }
 
   .owner-nav-title {
-    font-size: 0.9rem;
+    font-size: 0.88rem;
   }
 
   .owner-nav-badge {
@@ -434,35 +527,97 @@
   }
 
   .owner-nav-back-btn {
-    padding: 0.45rem 0.7rem;
-    font-size: 0.76rem;
+    padding: 0.4rem 0.65rem;
+    font-size: 0.74rem;
+    gap: 4px;
   }
 
   .owner-main-content {
     padding: 0 10px 1rem;
+    margin-top: 0.75rem;
   }
 
   .owner-main-content.owner-authenticated {
     margin-top: 10px;
   }
 
-  .owner-main-content.owner-unauthenticated {
-    min-height: calc(100vh - 70px);
-    padding: 15px;
+  .owner-left-column {
+    max-width: 100%;
   }
 
   .owner-right-column {
-    height: 450px;
-    padding: 0.9rem;
+    max-width: 100%;
+    height: 420px;
+    padding: 0.8rem;
+    border-radius: 12px;
+  }
+
+  .owner-main-content.owner-unauthenticated {
+    min-height: calc(100vh - 65px);
+    padding: 12px;
+  }
+
+  .owner-main-content.owner-unauthenticated .owner-left-column {
+    max-width: 100%;
+  }
+
+  .owner-main-content.owner-unauthenticated .owner-panel-container {
+    max-width: 100%;
   }
 
   .route-preview-header {
     align-items: flex-start;
     flex-direction: column;
+    gap: 8px;
   }
 
   .route-stats-group {
     width: 100%;
     justify-content: flex-start;
+  }
+
+  .route-preview-title {
+    font-size: 0.85rem;
+  }
+}
+
+/* ---------- Small phones ---------- */
+@media (max-width: 400px) {
+  .owner-nav-bar {
+    padding: 0.5rem 0.6rem;
+  }
+
+  .owner-nav-title {
+    font-size: 0.8rem;
+  }
+
+  .owner-nav-back-btn {
+    padding: 0.35rem 0.5rem;
+    font-size: 0.7rem;
+  }
+
+  .owner-main-content {
+    padding: 0 6px 0.75rem;
+  }
+
+  .owner-right-column {
+    height: 350px;
+    padding: 0.6rem;
+    border-radius: 10px;
+  }
+
+  .route-stat-badge {
+    font-size: 0.65rem;
+    padding: 2px 6px;
+  }
+
+  .route-stop-pill {
+    font-size: 0.68rem;
+    padding: 2px 6px;
+  }
+
+  .route-simulate-btn {
+    padding: 4px 8px;
+    font-size: 0.7rem;
   }
 }

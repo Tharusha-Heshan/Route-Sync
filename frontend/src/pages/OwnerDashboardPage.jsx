@@ -10,8 +10,10 @@ import {
   Route,
   RefreshCw,
   Play,
+  Hexagon,
 } from "lucide-react";
-import { computeRoadRoute } from "../lib/routeDirections";
+import { computeRoadRoute, decodePolyline } from "../lib/routeDirections";
+import { computeH3CellsForPath } from "../lib/h3Transit";
 import "./OwnerDashboardPage.css";
 
 export default function OwnerDashboardPage() {
@@ -28,10 +30,13 @@ export default function OwnerDashboardPage() {
     destinationLocation: null,
     middleStops: [],
     stops: [],
+    travelDirection: "FORWARD",
+    routePolyline: null,
   });
 
   const [liveBusPosition, setLiveBusPosition] = useState(null);
   const [previewRoute, setPreviewRoute] = useState(null);
+  const [showHexagons, setShowHexagons] = useState(true);
   const [routeStats, setRouteStats] = useState({
     distance: null,
     duration: null,
@@ -56,9 +61,15 @@ export default function OwnerDashboardPage() {
     setLiveBusPosition(position);
   }, []);
 
-  // Compute road path for preview on explicit click
+  // Compute or restore road path for preview
   const handleSimulatePath = useCallback(async () => {
-    const { originCity, destinationCity, stops } = pathData;
+    const {
+      originCity,
+      destinationCity,
+      stops,
+      routePolyline,
+      travelDirection,
+    } = pathData;
 
     if (!stops || stops.length < 2) {
       setPreviewRoute(null);
@@ -71,7 +82,11 @@ export default function OwnerDashboardPage() {
         if (!stop) return false;
         const lat = Number(stop.latitude);
         const lng = Number(stop.longitude);
-        return Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+        return (
+          Number.isFinite(lat) &&
+          Number.isFinite(lng) &&
+          !(lat === 0 && lng === 0)
+        );
       })
       .map((stop) => ({
         latitude: Number(stop.latitude),
@@ -85,6 +100,63 @@ export default function OwnerDashboardPage() {
       return;
     }
 
+    const fallbackMarkers = stopCoords.map((stop, index) => ({
+      lat: stop.latitude,
+      lng: stop.longitude,
+      name: stop.name,
+      type:
+        index === 0
+          ? "origin"
+          : index === stopCoords.length - 1
+          ? "destination"
+          : "intermediate",
+    }));
+
+    // 1. FAST PATH: If routePolyline was pre-computed and stored in database, use it directly!
+    // Exact same path as stored in DB and shown to passengers. Zero latency, no Google API calls.
+    if (routePolyline) {
+      try {
+        let storedPath = null;
+        const poly = routePolyline.trim();
+
+        if (poly.startsWith("[") && poly.endsWith("]")) {
+          storedPath = JSON.parse(poly);
+        } else {
+          storedPath = decodePolyline(poly);
+        }
+
+        if (Array.isArray(storedPath) && storedPath.length >= 2) {
+          const isReverse = travelDirection === "REVERSE";
+          if (isReverse) {
+            storedPath = [...storedPath].reverse();
+          }
+
+          setPreviewRoute({
+            id: "preview-route",
+            name: `${originCity || "Origin"} → ${
+              destinationCity || "Destination"
+            }`,
+            color: "#3b82f6",
+            path: storedPath,
+            stopMarkers: fallbackMarkers,
+          });
+
+          setRouteStats({
+            distance: null,
+            duration: null,
+            loading: false,
+          });
+          return;
+        }
+      } catch (err) {
+        console.warn(
+          "Failed to decode stored routePolyline in owner dashboard, computing via API:",
+          err
+        );
+      }
+    }
+
+    // 2. SLOW PATH: If no stored polyline exists (e.g. during registration), compute via Google Routes API
     setRouteStats({ distance: null, duration: null, loading: true });
 
     try {
@@ -104,25 +176,19 @@ export default function OwnerDashboardPage() {
         loading: false,
       });
     } catch (error) {
-      console.error("Route calculation failed, falling back to direct lines:", error);
-
-      const fallbackMarkers = stopCoords.map((stop, index) => ({
-        lat: stop.latitude,
-        lng: stop.longitude,
-        name: stop.name,
-        type:
-          index === 0
-            ? "origin"
-            : index === stopCoords.length - 1
-            ? "destination"
-            : "intermediate",
-      }));
+      console.error(
+        "Route calculation failed, falling back to direct lines:",
+        error
+      );
 
       setPreviewRoute({
         id: "preview-route",
         name: `${originCity || "Origin"} → ${destinationCity || "Destination"}`,
         color: "#3b82f6",
-        path: stopCoords.map((s) => ({ latitude: s.latitude, longitude: s.longitude })),
+        path: stopCoords.map((s) => ({
+          latitude: s.latitude,
+          longitude: s.longitude,
+        })),
         stopMarkers: fallbackMarkers,
       });
 
@@ -144,24 +210,49 @@ export default function OwnerDashboardPage() {
         ]
       : [];
 
+  // Compute yellow H3 hexagons along the preview route path (or fallback to stops)
+  const h3Hexagons = React.useMemo(() => {
+    const points =
+      previewRoute?.path && previewRoute.path.length > 0
+        ? previewRoute.path
+        : pathData.stops;
+    return computeH3CellsForPath(points, 9);
+  }, [previewRoute?.path, pathData.stops]);
+
   return (
     <div className="owner-dashboard-page">
       {/* TOP NAVIGATION */}
       <div className="owner-nav-bar">
         <div className="owner-nav-title-container">
-          <Compass size={20} className="owner-nav-icon" style={{ color: "#3b82f6" }} />
-          <span className="owner-nav-title">OmniBus Tracker</span>
+          <Compass
+            size={20}
+            className="owner-nav-icon"
+            style={{ color: "#3b82f6" }}
+          />
+          <span className="owner-nav-title">Route Sync</span>
           <span className="owner-nav-badge">Owner Portal</span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate("/")}
-          className="owner-nav-back-btn"
-        >
-          <ArrowLeft size={14} />
-          Passenger Map
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <button
+            type="button"
+            onClick={() => navigate("/graph")}
+            className="owner-nav-back-btn"
+            style={{ borderColor: "rgba(250, 204, 21, 0.4)", color: "#facc15" }}
+          >
+            <Hexagon size={14} />
+            Transit Graph
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate("/")}
+            className="owner-nav-back-btn"
+          >
+            <ArrowLeft size={14} />
+            Passenger Map
+          </button>
+        </div>
       </div>
 
       {/* MAIN CONTENT */}
@@ -174,6 +265,9 @@ export default function OwnerDashboardPage() {
         <div className="owner-left-column">
           <OwnerDashboardPanel
             key={refreshTrigger}
+            onAuthStatusChange={(loggedIn) => {
+              setOwnerLoggedIn(loggedIn);
+            }}
             onRegistered={(info) => {
               setOwnerLoggedIn(true);
               handleOwnerRegistered(info);
@@ -206,7 +300,9 @@ export default function OwnerDashboardPage() {
             <div className="route-preview-header">
               <div className="route-preview-title-container">
                 <Navigation size={18} style={{ color: "#3b82f6" }} />
-                <span className="route-preview-title">Live Route Path Preview</span>
+                <span className="route-preview-title">
+                  Live Route Path Preview
+                </span>
               </div>
 
               <div className="route-stats-group">
@@ -234,6 +330,17 @@ export default function OwnerDashboardPage() {
                       Simulate Path
                     </>
                   )}
+                </button>
+
+                {/* H3 Hexagons Toggle Button */}
+                <button
+                  type="button"
+                  onClick={() => setShowHexagons((prev) => !prev)}
+                  className={`route-h3-toggle-btn ${showHexagons ? "active" : ""}`}
+                  title="Toggle H3 yellow transit hexagons"
+                >
+                  <Hexagon size={13} fill={showHexagons ? "#facc15" : "none"} />
+                  <span>H3 Hexagons {h3Hexagons.length > 0 ? `(${h3Hexagons.length})` : ""}</span>
                 </button>
 
                 {routeStats.loading && (
@@ -299,7 +406,13 @@ export default function OwnerDashboardPage() {
 
             {/* MAP */}
             <div className="owner-map-wrapper">
-              <BusMap buses={ownerBusForMap} selectedRoute={previewRoute} />
+              <BusMap
+                buses={ownerBusForMap}
+                selectedRoute={previewRoute}
+                h3Hexagons={h3Hexagons}
+                showH3Hexagons={showHexagons}
+                h3HexagonColor="#facc15"
+              />
             </div>
           </div>
         )}

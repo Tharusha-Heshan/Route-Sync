@@ -5,6 +5,7 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import UserDashboard from './pages/UserDashboardPage';
 import OwnerDashboardPage from './pages/OwnerDashboardPage';
+import TransitGraphPage from './pages/TransitGraphPage';
 
 export default function App() {
   return (
@@ -15,6 +16,9 @@ export default function App() {
         
         {/* Clean, completely independent dashboard page path for the bus operators */}
         <Route path="/owner" element={<OwnerDashboardPage />} />
+        
+        {/* Development visual explorer for the H3 transit routing graph */}
+        <Route path="/graph" element={<TransitGraphPage />} />
         
         {/* Catch-all fallback redirect to prevent broken pages */}
         <Route path="*" element={<Navigate to="/" replace />} />

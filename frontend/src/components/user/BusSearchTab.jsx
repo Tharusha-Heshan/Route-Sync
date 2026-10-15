@@ -194,37 +194,99 @@ export default function BusSearchTab({
 
           {displayBuses.length > 0 ? (
             displayBuses.map((bus) => {
-              const isLive = bus.isLive;
-              return (
-                <button
-                  type="button"
-                  key={bus.id}
-                  className={`user-matching-bus-card ${
-                    selectedBus?.id === bus.id ? "selected" : ""
-                  }`}
-                  onClick={() => handleSelectBus(bus)}
-                >
-                  <div className="user-matching-bus-header">
-                    <div className="user-matching-bus-number">
-                      <Bus size={15} color="#38bdf8" />
-                      {bus.plateNumber || bus.id}
-                    </div>
-                    <span className={`user-bus-status-label ${isLive ? "live" : ""}`}>
-                      {isLive ? "Live GPS" : "Registered"}
-                    </span>
-                  </div>
+                  const isLive = Boolean(bus.isLive);
+                  const isScheduled = !isLive && Boolean(bus.nextDepartureTime);
+                  const activeDirection = isLive
+                    ? (bus.travelDirection || "FORWARD")
+                    : (bus.nextTripDirection || bus.travelDirection || "FORWARD");
+                  const isReverse = activeDirection === "REVERSE";
 
-                  <div className="user-matching-bus-route">
-                    {bus.originCity || bus.originLocation?.cityName || "Origin"}
-                    {" → "}
-                    {bus.destinationCity || bus.destinationLocation?.cityName || "Destination"}
-                  </div>
+                  const originName = isReverse
+                    ? (bus.destinationCity || bus.destinationLocation?.cityName || "Destination")
+                    : (bus.originCity || bus.originLocation?.cityName || "Origin");
 
-                  <div className="user-matching-bus-route-number">
-                    Route {bus.routeNumber || "—"}
-                  </div>
-                </button>
-              );
+                  const destName = isReverse
+                    ? (bus.originCity || bus.originLocation?.cityName || "Origin")
+                    : (bus.destinationCity || bus.destinationLocation?.cityName || "Destination");
+
+                  return (
+                    <button
+                      type="button"
+                      key={bus.id}
+                      className={`user-matching-bus-card ${
+                        selectedBus?.id === bus.id ? "selected" : ""
+                      }`}
+                      onClick={() => handleSelectBus(bus)}
+                    >
+                      <div className="user-matching-bus-header">
+                        <div className="user-matching-bus-number">
+                          <Bus size={15} color="#38bdf8" />
+                          {bus.plateNumber || bus.id}
+                        </div>
+                        <span
+                          className={`user-bus-status-label ${
+                            isLive ? "live" : isScheduled ? "scheduled" : ""
+                          }`}
+                          style={
+                            !isLive && isScheduled
+                              ? {
+                                  background: "rgba(245, 158, 11, 0.15)",
+                                  color: "#fbbf24",
+                                  borderColor: "rgba(245, 158, 11, 0.35)",
+                                }
+                              : undefined
+                          }
+                        >
+                          {isLive
+                            ? "● Live GPS"
+                            : isScheduled
+                            ? `🕒 Departs ${bus.nextDepartureTime}`
+                            : "Registered"}
+                        </span>
+                      </div>
+
+                      <div className="user-matching-bus-route">
+                        {originName}
+                        {" → "}
+                        {destName}
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          marginTop: "4px",
+                        }}
+                      >
+                        <div className="user-matching-bus-route-number">
+                          Route {bus.routeNumber || "—"}
+                        </div>
+
+                        {isScheduled && (
+                          <span
+                            style={{
+                              fontSize: "0.68rem",
+                              fontWeight: 600,
+                              color: isReverse ? "#c084fc" : "#38bdf8",
+                              background: isReverse
+                                ? "rgba(192, 132, 252, 0.12)"
+                                : "rgba(56, 189, 248, 0.12)",
+                              border: `1px solid ${
+                                isReverse
+                                  ? "rgba(192, 132, 252, 0.25)"
+                                  : "rgba(56, 189, 248, 0.25)"
+                              }`,
+                              padding: "1px 6px",
+                              borderRadius: "999px",
+                            }}
+                          >
+                            {isReverse ? "Return Trip" : "Outbound Trip"}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
             })
           ) : (
             <div className="user-dropdown-empty" style={{ padding: "1rem", textAlign: "center" }}>

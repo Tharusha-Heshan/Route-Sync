@@ -21,7 +21,9 @@ export async function computeRoadRoute(stopCoords) {
     if (!stop) return false;
     const lat = Number(stop.latitude);
     const lng = Number(stop.longitude);
-    return Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+    return (
+      Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0)
+    );
   });
 
   if (validStops.length < 2) {
@@ -41,7 +43,10 @@ export async function computeRoadRoute(stopCoords) {
   }));
 
   const googleMaps = await loadGoogleMaps();
-  const { Route: GoogleRoute } = await googleMaps.importLibrary("routes");
+  const [{ Route: GoogleRoute }] = await Promise.all([
+    googleMaps.importLibrary("routes"),
+    googleMaps.importLibrary("geometry").catch(() => {}),
+  ]);
 
   const origin = {
     lat: Number(validStops[0].latitude),
@@ -67,6 +72,7 @@ export async function computeRoadRoute(stopCoords) {
     destination,
     intermediates,
     travelMode: "DRIVING",
+    routingPreference: "TRAFFIC_UNAWARE", // <--- ADD THIS LINE
     fields: ["path", "distanceMeters", "durationMillis"],
     polylineQuality: "HIGH_QUALITY",
     optimizeWaypointOrder: false,
@@ -80,13 +86,36 @@ export async function computeRoadRoute(stopCoords) {
 
   const roadPath = (route.path || [])
     .map((point) => ({
-      latitude: typeof point.lat === "function" ? point.lat() : Number(point.lat),
-      longitude: typeof point.lng === "function" ? point.lng() : Number(point.lng),
+      latitude:
+        typeof point.lat === "function" ? point.lat() : Number(point.lat),
+      longitude:
+        typeof point.lng === "function" ? point.lng() : Number(point.lng),
     }))
-    .filter((point) => Number.isFinite(point.latitude) && Number.isFinite(point.longitude));
+    .filter(
+      (point) =>
+        Number.isFinite(point.latitude) && Number.isFinite(point.longitude)
+    );
 
   if (roadPath.length < 2) {
     throw new Error("Google Routes returned an empty road path.");
+  }
+
+  // Generate encoded polyline string (reducing 600KB down to ~2KB)
+  let encodedPolyline = null;
+  try {
+    if (window.google?.maps?.geometry?.encoding) {
+      const latLngs = roadPath.map(
+        (p) => new window.google.maps.LatLng(p.latitude, p.longitude)
+      );
+      encodedPolyline =
+        window.google.maps.geometry.encoding.encodePath(latLngs);
+    }
+  } catch (e) {
+    console.warn("Google geometry.encoding failed, using fallback encoder:", e);
+  }
+
+  if (!encodedPolyline) {
+    encodedPolyline = encodePolyline(roadPath);
   }
 
   const totalMeters = Number(route.distanceMeters || 0);
@@ -99,10 +128,102 @@ export async function computeRoadRoute(stopCoords) {
 
   return {
     path: roadPath,
+    encodedPolyline,
     stopMarkers,
     distanceKm,
     durationText,
     distanceMeters: totalMeters,
     durationMillis: Number(route.durationMillis || 0),
   };
+}
+
+/**
+ * Encodes an array of {latitude, longitude} into Google's Encoded Polyline algorithm string.
+ * Standalone implementation: zero external dependencies.
+ * @param {Array<{latitude: number, longitude: number}>} points
+ * @returns {string}
+ */
+export function encodePolyline(points) {
+  if (!points || !points.length) return "";
+
+  function encodeSignedNumber(num) {
+    let sgn_num = num << 1;
+    if (num < 0) {
+      sgn_num = ~sgn_num;
+    }
+    return encodeNumber(sgn_num);
+  }
+
+  function encodeNumber(num) {
+    let encodeString = "";
+    while (num >= 0x20) {
+      encodeString += String.fromCharCode((0x20 | (num & 0x1f)) + 63);
+      num >>= 5;
+    }
+    encodeString += String.fromCharCode(num + 63);
+    return encodeString;
+  }
+
+  let encoded = "";
+  let prevLat = 0;
+  let prevLng = 0;
+
+  for (let i = 0; i < points.length; i++) {
+    const lat = Math.round(points[i].latitude * 1e5);
+    const lng = Math.round(points[i].longitude * 1e5);
+
+    encoded += encodeSignedNumber(lat - prevLat);
+    encoded += encodeSignedNumber(lng - prevLng);
+
+    prevLat = lat;
+    prevLng = lng;
+  }
+
+  return encoded;
+}
+
+/**
+ * Decodes Google's Encoded Polyline string into an array of {latitude, longitude}.
+ * Standalone algorithm: Works with zero dependencies even before Google Maps loads.
+ * @param {string} encoded
+ * @returns {Array<{latitude: number, longitude: number}>}
+ */
+export function decodePolyline(encoded) {
+  if (!encoded || typeof encoded !== "string") return [];
+
+  const points = [];
+  let index = 0;
+  const len = encoded.length;
+  let lat = 0;
+  let lng = 0;
+
+  while (index < len) {
+    let b;
+    let shift = 0;
+    let result = 0;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20);
+    const dlat = (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
+    lat += dlat;
+
+    shift = 0;
+    result = 0;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20);
+    const dlng = (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
+    lng += dlng;
+
+    points.push({
+      latitude: lat * 1e-5,
+      longitude: lng * 1e-5,
+    });
+  }
+
+  return points;
 }

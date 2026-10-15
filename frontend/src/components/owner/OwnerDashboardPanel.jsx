@@ -5,6 +5,8 @@ import { onAuthStateChanged, signOut } from "firebase/auth";
 import FirebaseAuth from "../common/FirebaseAuth";
 import OwnerRegistrationForm from "./OwnerRegistrationForm";
 import OwnerLiveGpsHud from "./OwnerLiveGpsHud";
+import { computeRoadRoute } from "../../lib/routeDirections";
+import { computeH3CellsForPath } from "../../lib/h3Transit";
 import "./OwnerDashboardPanel.css";
 
 export default function OwnerDashboardPanel({
@@ -13,6 +15,7 @@ export default function OwnerDashboardPanel({
   onPathChange,
   onLocationChange,
   onSignedOut,
+  onAuthStatusChange,
 }) {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -52,7 +55,9 @@ export default function OwnerDashboardPanel({
   useEffect(() => {
     if (!onPathChange) return;
 
-    const stops = [
+    const isReverse = registeredBus?.travelDirection === "REVERSE";
+
+    const baseStops = [
       originLocation
         ? {
             ...originLocation,
@@ -68,19 +73,25 @@ export default function OwnerDashboardPanel({
         : null,
     ].filter(Boolean);
 
+    const activeStops = isReverse ? [...baseStops].reverse() : baseStops;
+
     onPathChange({
       busId: registeredBus?.busId || null,
       plateNumber,
       routeNumber,
-      originCity,
-      destinationCity,
-      originLocation,
-      destinationLocation,
+      originCity: isReverse ? destinationCity : originCity,
+      destinationCity: isReverse ? originCity : destinationCity,
+      originLocation: isReverse ? destinationLocation : originLocation,
+      destinationLocation: isReverse ? originLocation : destinationLocation,
       middleStops,
-      stops,
+      stops: activeStops,
+      travelDirection: registeredBus?.travelDirection || "FORWARD",
+      routePolyline: registeredBus?.routePolyline || null,
     });
   }, [
     registeredBus?.busId,
+    registeredBus?.travelDirection,
+    registeredBus?.routePolyline,
     originCity,
     destinationCity,
     originLocation,
@@ -154,6 +165,9 @@ export default function OwnerDashboardPanel({
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthLoading(false);
+      if (onAuthStatusChange) {
+        onAuthStatusChange(Boolean(firebaseUser));
+      }
       if (firebaseUser) {
         loadMyBus(firebaseUser);
       } else {
@@ -274,15 +288,20 @@ export default function OwnerDashboardPanel({
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
+        body: JSON.stringify({ active: nextState }),
       });
 
       if (res.ok) {
-        const updated = await res.json();
-        setRegisteredBus(updated);
-        setIsSharing(updated.active);
+        const data = await res.json();
+        const newActive = Boolean(data.active);
+        setRegisteredBus((prev) => ({
+          ...prev,
+          active: newActive,
+        }));
+        setIsSharing(newActive);
 
-        if (updated.active) {
-          startGps(updated.busId, user);
+        if (newActive) {
+          startGps(registeredBus.busId, user);
         } else {
           stopGps();
         }
@@ -294,6 +313,76 @@ export default function OwnerDashboardPanel({
       setError("Network error while updating sharing status.");
     } finally {
       setIsToggling(false);
+    }
+  };
+
+  // Switch travel direction with confirmation
+  const [isUpdatingDirection, setIsUpdatingDirection] = useState(false);
+  const handleSwitchDirection = async (newDirection) => {
+    if (!registeredBus || !user || isUpdatingDirection) return;
+    setIsUpdatingDirection(true);
+    setError(null);
+
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/buses/${registeredBus.busId}/direction`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ direction: newDirection }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setRegisteredBus((prev) => ({
+          ...prev,
+          travelDirection: data.travelDirection,
+        }));
+      } else {
+        setError("Failed to switch travel direction.");
+      }
+    } catch (err) {
+      console.error("Switch direction error:", err);
+      setError("Network error while switching direction.");
+    } finally {
+      setIsUpdatingDirection(false);
+    }
+  };
+
+  // Set Next Scheduled Trip
+  const handleSaveNextTrip = async (departureTime, nextDirection) => {
+    if (!registeredBus || !user) return;
+    setError(null);
+
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/buses/${registeredBus.busId}/next-trip`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          nextDepartureTime: departureTime,
+          nextTripDirection: nextDirection,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setRegisteredBus((prev) => ({
+          ...prev,
+          nextDepartureTime: data.nextDepartureTime,
+          nextTripDirection: data.nextTripDirection,
+        }));
+      } else {
+        setError("Failed to save next trip schedule.");
+      }
+    } catch (err) {
+      console.error("Save next trip error:", err);
+      setError("Network error while saving schedule.");
     }
   };
 
@@ -314,6 +403,43 @@ export default function OwnerDashboardPanel({
     setError(null);
 
     try {
+      // Calculate road polyline upfront using Google Routes API
+      const stopsForRoute = [
+        originLocation,
+        ...middleStops.map((s) => s.location).filter(Boolean),
+        destinationLocation,
+      ].filter(
+        (stop) =>
+          stop &&
+          Number.isFinite(Number(stop.latitude)) &&
+          Number.isFinite(Number(stop.longitude)) &&
+          !(Number(stop.latitude) === 0 && Number(stop.longitude) === 0)
+      );
+
+      let computedPolyline = null;
+      let computedH3Cells = [];
+      try {
+        if (stopsForRoute.length >= 2) {
+          const routeResult = await computeRoadRoute(stopsForRoute);
+          // Prefer compact Google Encoded Polyline (~3KB instead of ~600KB)
+          if (routeResult?.encodedPolyline) {
+            computedPolyline = routeResult.encodedPolyline;
+          } else if (routeResult?.path?.length > 0) {
+            computedPolyline = JSON.stringify(routeResult.path);
+          }
+
+          if (routeResult?.path?.length > 0) {
+            computedH3Cells = computeH3CellsForPath(routeResult.path, 9);
+          }
+        }
+      } catch (routeErr) {
+        console.warn("Could not pre-calculate road polyline during registration:", routeErr);
+      }
+
+      if (computedH3Cells.length === 0 && stopsForRoute.length > 0) {
+        computedH3Cells = computeH3CellsForPath(stopsForRoute, 9);
+      }
+
       const token = await user.getIdToken();
       const payload = {
         plateNumber: plateNumber.trim(),
@@ -328,6 +454,8 @@ export default function OwnerDashboardPanel({
             orderIndex: index,
           }))
           .filter((wp) => wp.location),
+        routePolyline: computedPolyline,
+        h3Cells: computedH3Cells,
       };
 
       const res = await fetch("/api/buses/register", {
@@ -449,7 +577,12 @@ export default function OwnerDashboardPanel({
   if (!user) {
     return (
       <div className="owner-dashboard-panel">
-        <FirebaseAuth onAuthSuccess={(authUser) => setUser(authUser)} />
+        <FirebaseAuth
+          onAuthSuccess={(authUser) => {
+            setUser(authUser);
+            if (onAuthStatusChange) onAuthStatusChange(true);
+          }}
+        />
       </div>
     );
   }
@@ -479,6 +612,7 @@ export default function OwnerDashboardPanel({
                     Authorization: `Bearer ${token}`,
                     "Content-Type": "application/json",
                   },
+                  body: JSON.stringify({ active: false }),
                 });
               }
             } catch (toggleError) {
@@ -509,6 +643,9 @@ export default function OwnerDashboardPanel({
           setShowDeleteModal={setShowDeleteModal}
           isDeleting={isDeleting}
           handleDeleteBus={handleDeleteBus}
+          handleSwitchDirection={handleSwitchDirection}
+          handleSaveNextTrip={handleSaveNextTrip}
+          isUpdatingDirection={isUpdatingDirection}
         />
       ) : (
         <OwnerRegistrationForm

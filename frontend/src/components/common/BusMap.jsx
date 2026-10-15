@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { loadGoogleMaps } from "../../lib/loadGoogleMaps";
+import { getHexagonPolygonCoordinates } from "../../lib/h3Transit";
 import "./BusMap.css";
 
 const DARK_MAP_STYLE = [
@@ -116,6 +117,10 @@ export default function BusMap({
   destination,
   onMapClick,
   closestBusId,
+  h3Hexagons = [],
+  showH3Hexagons = false,
+  h3HexagonColor = "#facc15", // Vibrant yellow
+  h3Layers = null, // Optional { dist0: [], dist1: [], dist2: [] }
 }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
@@ -124,6 +129,7 @@ export default function BusMap({
   const debugPassengerMarkerRef = useRef(null);
   const debugRoutePointMarkerRef = useRef(null);
   const stopMarkersRef = useRef([]);
+  const hexagonPolygonsRef = useRef([]);
   const userMarkerRef = useRef(null);
   const destMarkerRef = useRef(null);
   const busMarkersRef = useRef(new Map());
@@ -286,6 +292,74 @@ export default function BusMap({
       //map.fitBounds(bounds, { top: 60, bottom: 60, left: 60, right: 60 });
     }
   }, [selectedRoute, mapLoaded]);
+
+  // 2.5 Render Multi-Level H3 Hexagons Overlay (dist 0, dist 1, dist 2)
+  useEffect(() => {
+    if (!mapLoaded || !mapInstanceRef.current || !window.google) return;
+    const map = mapInstanceRef.current;
+    const googleMaps = window.google.maps;
+
+    // Clear previous hexagon polygons
+    hexagonPolygonsRef.current.forEach((poly) => poly.setMap(null));
+    hexagonPolygonsRef.current = [];
+
+    if (!showH3Hexagons) {
+      return;
+    }
+
+    const renderPolygon = (cellId, strokeColor, fillColor, strokeOpacity, fillOpacity, levelLabel) => {
+      const coords = getHexagonPolygonCoordinates(cellId);
+      if (!coords || coords.length === 0) return;
+
+      const polygon = new googleMaps.Polygon({
+        paths: coords,
+        strokeColor,
+        strokeOpacity,
+        strokeWeight: 1.2,
+        fillColor,
+        fillOpacity,
+        map: map,
+        clickable: true,
+      });
+
+      polygon.addListener("click", (e) => {
+        if (infoWindowRef.current) {
+          infoWindowRef.current.setContent(`
+            <div style="color: #0f172a; padding: 6px 10px; font-family: sans-serif; font-size: 0.85rem;">
+              <div style="font-weight: 700; color: ${strokeColor};">⬡ ${levelLabel}</div>
+              <div style="font-family: monospace; font-size: 0.78rem; color: #334155; margin-top: 3px;">${cellId}</div>
+            </div>
+          `);
+          infoWindowRef.current.setPosition(e.latLng);
+          infoWindowRef.current.open(map);
+        }
+      });
+
+      hexagonPolygonsRef.current.push(polygon);
+    };
+
+    if (h3Layers) {
+      // 1. Distance 2 (Outer ring: pink / purple)
+      (h3Layers.dist2 || []).forEach((cellId) => {
+        renderPolygon(cellId, "#ec4899", "#ec4899", 0.6, 0.1, "H3 Distance = 2 (~600m Walk)");
+      });
+
+      // 2. Distance 1 (Middle ring: amber / orange)
+      (h3Layers.dist1 || []).forEach((cellId) => {
+        renderPolygon(cellId, "#f59e0b", "#f59e0b", 0.75, 0.16, "H3 Distance = 1 (~300m Walk)");
+      });
+
+      // 3. Distance 0 (Direct route cells: vibrant yellow)
+      (h3Layers.dist0 || []).forEach((cellId) => {
+        renderPolygon(cellId, "#facc15", "#facc15", 0.95, 0.28, "H3 Distance = 0 (Bus Route)");
+      });
+    } else if (h3Hexagons && h3Hexagons.length > 0) {
+      // Fallback single-level array
+      h3Hexagons.forEach((cellId) => {
+        renderPolygon(cellId, h3HexagonColor || "#facc15", h3HexagonColor || "#facc15", 0.9, 0.22, "H3 Hexagon Cell");
+      });
+    }
+  }, [h3Hexagons, h3Layers, showH3Hexagons, h3HexagonColor, mapLoaded]);
 
   // Debug: show passenger location -> nearest point on bus route
   useEffect(() => {

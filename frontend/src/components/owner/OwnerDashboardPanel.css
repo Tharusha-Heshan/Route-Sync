@@ -577,9 +577,162 @@
 }
 
 /* =========================================================
+   DIRECTION & NEXT TRIP CONTROLS
+   ========================================================= */
+
+.owner-direction-card {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid rgba(59, 130, 246, 0.25);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.6);
+}
+
+.owner-direction-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.6rem;
+}
+
+.owner-direction-title {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.owner-direction-display {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #38bdf8;
+  margin-bottom: 0.75rem;
+}
+
+.owner-switch-dir-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0.55rem;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.08);
+  color: #38bdf8;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.owner-switch-dir-btn:hover {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
+.owner-next-trip-card {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.6);
+}
+
+.owner-next-trip-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #f59e0b;
+  margin-bottom: 0.6rem;
+}
+
+.owner-next-trip-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  color: #fbbf24;
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+}
+
+.owner-next-trip-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.owner-quick-times {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.owner-quick-time-btn {
+  padding: 4px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.owner-quick-time-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.owner-time-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.owner-time-picker {
+  flex: 1;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: #0b1120;
+  color: #fff;
+  font-size: 0.82rem;
+  outline: none;
+}
+
+.owner-save-next-trip-btn {
+  padding: 0.45rem 1rem;
+  border: none;
+  border-radius: 6px;
+  background: #f59e0b;
+  color: #000;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+.owner-save-next-trip-btn:hover {
+  opacity: 0.9;
+}
+
+/* =========================================================
      RESPONSIVE
      ========================================================= */
 
+/* ---------- Stacked layout: below side-by-side breakpoint ---------- */
 @media (max-width: 900px) {
   .location-input-row {
     grid-template-columns: 1fr;
@@ -590,6 +743,7 @@
   }
 }
 
+/* ---------- Large phones ---------- */
 @media (max-width: 600px) {
   .owner-panel-container {
     padding: 10px;
@@ -599,27 +753,125 @@
     padding: 12px;
   }
 
+  /* User header: stack info and sign-out vertically on very small widths */
   .owner-user-header {
+    flex-wrap: wrap;
+    gap: 8px;
     align-items: flex-start;
   }
 
+  .owner-signout-btn {
+    font-size: 0.72rem;
+    padding: 0.38rem 0.6rem;
+  }
+
   .owner-bus-card-header {
+    flex-wrap: wrap;
     gap: 8px;
+  }
+
+  /* Status tag beside title may overflow – push below */
+  .owner-bus-status-tag {
+    margin-left: 0;
   }
 
   .owner-bus-detail-row {
     font-size: 0.78rem;
+    gap: 6px;
   }
 
   .owner-bus-detail-val {
-    max-width: 60%;
+    max-width: 65%;
+    word-break: break-word;
+  }
+
+  /* Direction display: allow city names to wrap */
+  .owner-direction-display {
+    font-size: 0.82rem;
+    flex-wrap: wrap;
+    gap: 4px;
+    word-break: break-word;
+  }
+
+  /* Switch direction button: smaller text so long city names fit */
+  .owner-switch-dir-btn {
+    font-size: 0.73rem;
+    padding: 0.48rem 0.5rem;
+  }
+
+  .owner-next-trip-card,
+  .owner-direction-card {
+    padding: 0.75rem;
   }
 
   .middle-cities-section {
     padding: 10px;
   }
+
+  .middle-cities-list {
+    max-height: 130px;
+  }
+
+  .owner-toggle-sharing-btn {
+    font-size: 0.82rem;
+    padding: 0.65rem;
+  }
+
+  .register-submit-btn {
+    font-size: 0.84rem;
+    padding: 0.7rem;
+  }
 }
 
+/* ---------- Small phones ---------- */
+@media (max-width: 400px) {
+  .owner-panel-container {
+    padding: 8px;
+  }
+
+  .owner-card-panel {
+    padding: 10px;
+  }
+
+  .owner-user-name {
+    font-size: 1rem;
+  }
+
+  .owner-bus-card-title {
+    font-size: 0.9rem;
+  }
+
+  .owner-bus-detail-row {
+    font-size: 0.74rem;
+  }
+
+  .owner-bus-detail-val {
+    max-width: 70%;
+  }
+
+  .owner-direction-display {
+    font-size: 0.78rem;
+  }
+
+  .owner-switch-dir-btn {
+    font-size: 0.7rem;
+  }
+
+  .owner-quick-time-btn {
+    font-size: 0.68rem;
+    padding: 3px 7px;
+  }
+
+  .middle-cities-section {
+    padding: 8px;
+  }
+
+  .middle-cities-list {
+    max-height: 100px;
+  }
+}
+
+/* ---------- Short viewport (landscape phones / small laptops) ---------- */
 @media (max-height: 800px) and (min-width: 769px) {
   .owner-panel-container {
     padding: 10px;
@@ -644,6 +896,33 @@
 
   .middle-cities-list {
     max-height: 110px;
+  }
+}
+
+/* ---------- Short viewport on small screens ---------- */
+@media (max-height: 700px) and (max-width: 768px) {
+  .owner-panel-container {
+    padding: 8px;
+  }
+
+  .owner-card-panel {
+    padding: 10px;
+  }
+
+  .owner-bus-details-table {
+    padding: 0.6rem 0.75rem;
+    gap: 6px;
+    margin-bottom: 0.6rem;
+  }
+
+  .owner-next-trip-card,
+  .owner-direction-card {
+    margin-top: 0.6rem;
+    padding: 0.6rem;
+  }
+
+  .middle-cities-list {
+    max-height: 80px;
   }
 }
 

@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { loadGoogleMaps } from "../lib/loadGoogleMaps";
+import { decodePolyline } from "../lib/routeDirections";
 import BusMap from "../components/common/BusMap";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { useNavigate } from "react-router-dom";
-import { Bus, Compass, X } from "lucide-react";
+import { Bus, Compass, X, Hexagon } from "lucide-react";
 
 import BusSearchTab from "../components/user/BusSearchTab";
 import LiveTrackingCard from "../components/user/LiveTrackingCard";
 import JourneyPlannerTab from "../components/user/JourneyPlannerTab";
+import { computeH3CellsForPath, computeMultiLevelH3Layers } from "../lib/h3Transit";
 import "./UserDashboardPage.css";
 
 function haversineDistanceMeters(lat1, lng1, lat2, lng2) {
@@ -38,6 +40,16 @@ export default function UserDashboard() {
   const [selectedRoute, setSelectedRoute] = useState(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState(null);
+  const [showH3Hexagons, setShowH3Hexagons] = useState(true);
+
+  // Compute multi-level H3 hexagons (dist0, dist1, dist2) for the currently selected route
+  const h3Layers = useMemo(() => {
+    if (!selectedRoute?.path || selectedRoute.path.length === 0) {
+      return null;
+    }
+    const baseCells = computeH3CellsForPath(selectedRoute.path, 9);
+    return computeMultiLevelH3Layers(baseCells);
+  }, [selectedRoute?.path]);
 
   // Registered Bus Search State
   const [busOriginQuery, setBusOriginQuery] = useState("");
@@ -132,12 +144,19 @@ export default function UserDashboard() {
     const mergedBuses = matchingBuses.map((bus) => {
       const liveBus = buses.find((live) => live.id === bus.id);
       if (!liveBus) {
-        return { ...bus, distanceMeters: Infinity, isLive: false };
+        return {
+          ...bus,
+          distanceMeters: Infinity,
+          isLive: false,
+          hasLiveLocation: false,
+        };
       }
 
+      const isLive = liveBus.active !== false;
       const latitude = Number(liveBus.latitude);
       const longitude = Number(liveBus.longitude);
       const isValidLocation =
+        isLive &&
         Number.isFinite(latitude) &&
         Number.isFinite(longitude) &&
         !(latitude === 0 && longitude === 0);
@@ -145,7 +164,7 @@ export default function UserDashboard() {
       return {
         ...bus,
         ...liveBus,
-        isLive: liveBus.active !== false,
+        isLive,
         hasLiveLocation: isValidLocation,
       };
     });
@@ -184,9 +203,15 @@ export default function UserDashboard() {
     passengerLocation,
   ]);
 
-  // 4. Auto-Deselect If Selected Bus Goes Offline / Stops Sharing
+  // 4. Auto-Deselect If Selected Bus Goes Offline AND Has No Scheduled Departure
   useEffect(() => {
-    if (!selectedBus || status !== "CONNECTED") return;
+    if (!selectedBus) return;
+
+    // If the bus is scheduled, it remains selectable even without live GPS
+    const isScheduled = Boolean(selectedBus.nextDepartureTime);
+    if (isScheduled) return;
+
+    if (status !== "CONNECTED") return;
 
     const isStillActive = buses.some(
       (b) => b.id === selectedBus.id && b.active !== false
@@ -268,8 +293,28 @@ export default function UserDashboard() {
     }
 
     searchRegisteredBuses();
+
+    // Periodically re-poll search results every 5s so schedule and status updates reflect live
+    const pollInterval = setInterval(() => {
+      if (isMounted && selectedBusOrigin && selectedBusDestination) {
+        fetch(
+          `/api/buses/search?origin=${encodeURIComponent(
+            selectedBusOrigin
+          )}&destination=${encodeURIComponent(selectedBusDestination)}`
+        )
+          .then((res) => (res.ok ? res.json() : []))
+          .then((data) => {
+            if (isMounted && Array.isArray(data)) {
+              setMatchingBuses(data);
+            }
+          })
+          .catch((err) => console.error("Poll matching buses error:", err));
+      }
+    }, 5000);
+
     return () => {
       isMounted = false;
+      clearInterval(pollInterval);
     };
   }, [selectedBusOrigin, selectedBusDestination]);
 
@@ -431,18 +476,89 @@ export default function UserDashboard() {
         setRouteLoading(true);
         setRouteError(null);
 
-        const origin = selectedBus.originLocation;
-        const destination = selectedBus.destinationLocation;
-        if (!origin || !destination) {
+        const isLiveBus = selectedBus.active !== false && selectedBus.isLive !== false;
+        const activeDirection = isLiveBus
+          ? (selectedBus.travelDirection || "FORWARD")
+          : (selectedBus.nextTripDirection || selectedBus.travelDirection || "FORWARD");
+        const isReverse = activeDirection === "REVERSE";
+
+        const rawOrigin = isReverse ? selectedBus.destinationLocation : selectedBus.originLocation;
+        const rawDestination = isReverse ? selectedBus.originLocation : selectedBus.destinationLocation;
+
+        if (!rawOrigin || !rawDestination) {
           throw new Error("Selected bus does not contain a complete route.");
         }
 
-        const waypoints = [...(selectedBus.waypoints || [])]
+        let waypoints = [...(selectedBus.waypoints || [])]
           .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0))
           .map((wp) => wp.location)
           .filter(Boolean);
 
-        const routePoints = [origin, ...waypoints, destination];
+        if (isReverse) {
+          waypoints = waypoints.reverse();
+        }
+
+        const routePoints = [rawOrigin, ...waypoints, rawDestination];
+
+        const originLabel = isReverse
+          ? (selectedBus.destinationCity || rawOrigin.cityName || rawOrigin.placeName || "Origin")
+          : (selectedBus.originCity || rawOrigin.cityName || rawOrigin.placeName || "Origin");
+
+        const destLabel = isReverse
+          ? (selectedBus.originCity || rawDestination.cityName || rawDestination.placeName || "Destination")
+          : (selectedBus.destinationCity || rawDestination.cityName || rawDestination.placeName || "Destination");
+
+        const stopMarkers = routePoints.map((point, index) => ({
+          lat: Number(point.latitude),
+          lng: Number(point.longitude),
+          name: point.placeName || point.cityName || `Stop ${index + 1}`,
+          type:
+            index === 0
+              ? "origin"
+              : index === routePoints.length - 1
+              ? "destination"
+              : "waypoint",
+        }));
+
+        // OPTIMIZATION: If routePolyline was pre-computed on bus registration, use it directly!
+        // Decodes compact Google Encoded Polyline (~3KB) or parses legacy JSON array.
+        // 0ms latency, zero extra Google API calls, identical route path geometry.
+        if (selectedBus.routePolyline) {
+          try {
+            let storedPath = null;
+            const poly = selectedBus.routePolyline.trim();
+
+            if (poly.startsWith("[") && poly.endsWith("]")) {
+              // Legacy JSON array fallback
+              storedPath = JSON.parse(poly);
+            } else {
+              // Google Encoded Polyline string
+              storedPath = decodePolyline(poly);
+            }
+
+            if (Array.isArray(storedPath) && storedPath.length >= 2) {
+              if (isReverse) {
+                storedPath = [...storedPath].reverse();
+              }
+              if (!isMounted) return;
+              setSelectedRoute({
+                id: selectedBus.id,
+                name: `${originLabel} → ${destLabel}`,
+                color: "#3b82f6",
+                path: storedPath,
+                stopMarkers,
+                distanceMeters: null,
+                durationMillis: null,
+              });
+              setRouteLoading(false);
+              return;
+            }
+          } catch (polyErr) {
+            console.warn("Failed to decode stored routePolyline, falling back to Google Routes API:", polyErr);
+          }
+        }
+
+        // Fallback: Compute via Google Routes API if no pre-computed polyline exists
         const googleMaps = await loadGoogleMaps();
         if (!isMounted) return;
 
@@ -453,8 +569,8 @@ export default function UserDashboard() {
         }));
 
         const result = await GoogleRoute.computeRoutes({
-          origin: { lat: Number(origin.latitude), lng: Number(origin.longitude) },
-          destination: { lat: Number(destination.latitude), lng: Number(destination.longitude) },
+          origin: { lat: Number(rawOrigin.latitude), lng: Number(rawOrigin.longitude) },
+          destination: { lat: Number(rawDestination.latitude), lng: Number(rawDestination.longitude) },
           intermediates,
           travelMode: "DRIVING",
           fields: ["path", "distanceMeters", "durationMillis"],
@@ -472,27 +588,11 @@ export default function UserDashboard() {
           longitude: typeof point.lng === "function" ? point.lng() : point.lng,
         }));
 
-        const stopMarkers = routePoints.map((point, index) => ({
-          lat: Number(point.latitude),
-          lng: Number(point.longitude),
-          name: point.placeName || point.cityName || `Stop ${index + 1}`,
-          type:
-            index === 0
-              ? "origin"
-              : index === routePoints.length - 1
-              ? "destination"
-              : "waypoint",
-        }));
-
         if (!isMounted) return;
 
         setSelectedRoute({
           id: selectedBus.id,
-          name: `${
-            selectedBus.originCity || origin.cityName || origin.placeName || "Origin"
-          } → ${
-            selectedBus.destinationCity || destination.cityName || destination.placeName || "Destination"
-          }`,
+          name: `${originLabel} → ${destLabel}`,
           color: "#3b82f6",
           path: roadPath,
           stopMarkers,
@@ -612,7 +712,14 @@ export default function UserDashboard() {
 
   // 9. Live Selected Bus Identification & Proximity Check
   const liveSelectedBus = selectedBus
-    ? buses.find((bus) => bus.id === selectedBus.id)
+    ? buses.find(
+        (bus) =>
+          bus.id === selectedBus.id &&
+          bus.active !== false &&
+          Number.isFinite(Number(bus.latitude)) &&
+          Number.isFinite(Number(bus.longitude)) &&
+          !(Number(bus.latitude) === 0 && Number(bus.longitude) === 0)
+      ) || null
     : null;
 
   const debugSelectedRoute =
@@ -921,7 +1028,43 @@ export default function UserDashboard() {
             : displayBuses.filter((b) => b.hasLiveLocation)
         }
         selectedRoute={debugSelectedRoute}
+        h3Layers={h3Layers}
+        showH3Hexagons={showH3Hexagons}
       />
+
+      {/* FLOATING H3 CONTROLS & MULTI-LEVEL LEGEND */}
+      {selectedRoute && h3Layers && (
+        <div className="user-h3-floating-panel">
+          {showH3Hexagons && (
+            <div className="user-h3-legend-card">
+              <div className="user-h3-legend-item">
+                <span className="user-h3-legend-swatch dist0" />
+                <span>dist = 0 (Route: {h3Layers.dist0?.length || 0}⬡)</span>
+              </div>
+              <div className="user-h3-legend-item">
+                <span className="user-h3-legend-swatch dist1" />
+                <span>dist = 1 (~300m walk: {h3Layers.dist1?.length || 0}⬡)</span>
+              </div>
+              <div className="user-h3-legend-item">
+                <span className="user-h3-legend-swatch dist2" />
+                <span>dist = 2 (~600m walk: {h3Layers.dist2?.length || 0}⬡)</span>
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowH3Hexagons((prev) => !prev)}
+            className={`user-h3-toggle-btn ${showH3Hexagons ? "active" : ""}`}
+            title="Toggle H3 transit hexagon rings (dist 0, 1, 2)"
+          >
+            <Hexagon size={15} fill={showH3Hexagons ? "#facc15" : "none"} />
+            <span>
+              H3 Hexagons {showH3Hexagons ? "ON" : "OFF"}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* OWNER PORTAL BUTTON */}
       <button

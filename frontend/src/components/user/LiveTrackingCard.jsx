@@ -56,15 +56,48 @@ export default function LiveTrackingCard({
       )}
 
       {/* ROUTE */}
-      <div className="user-selected-bus-route">
-        <span>
-          {selectedBus.originCity || selectedBus.originLocation?.cityName || "Origin"}
-        </span>
-        <span className="user-selected-bus-route-arrow">→</span>
-        <span>
-          {selectedBus.destinationCity || selectedBus.destinationLocation?.cityName || "Destination"}
-        </span>
-      </div>
+      {(() => {
+        const isLiveBus = Boolean(liveSelectedBus);
+        const activeDirection = isLiveBus
+          ? (selectedBus.travelDirection || "FORWARD")
+          : (selectedBus.nextTripDirection || selectedBus.travelDirection || "FORWARD");
+        const isReverse = activeDirection === "REVERSE";
+
+        const originName = isReverse
+          ? (selectedBus.destinationCity || selectedBus.destinationLocation?.cityName || "Destination")
+          : (selectedBus.originCity || selectedBus.originLocation?.cityName || "Origin");
+
+        const destName = isReverse
+          ? (selectedBus.originCity || selectedBus.originLocation?.cityName || "Origin")
+          : (selectedBus.destinationCity || selectedBus.destinationLocation?.cityName || "Destination");
+
+        return (
+          <div className="user-selected-bus-route">
+            <span>{originName}</span>
+            <span className="user-selected-bus-route-arrow">→</span>
+            <span>{destName}</span>
+          </div>
+        );
+      })()}
+
+      {selectedBus.nextDepartureTime && !liveSelectedBus && (
+        <div
+          style={{
+            margin: "0.5rem 0",
+            padding: "0.45rem 0.75rem",
+            borderRadius: "8px",
+            background: "rgba(245, 158, 11, 0.1)",
+            border: "1px solid rgba(245, 158, 11, 0.3)",
+            fontSize: "0.78rem",
+            color: "#fbbf24",
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
+          }}
+        >
+          <span>◌ Next trip scheduled to depart at <strong>{selectedBus.nextDepartureTime}</strong></span>
+        </div>
+      )}
 
       {/* PASSENGER LOCATION */}
       <div className="user-bus-arrival-section">

@@ -25,15 +25,18 @@ public class BusController {
     private final BusSimulationService simulationService;
     private final BusRepository busRepository;
     private final OwnerRepository ownerRepository;
+    private final com.bustracker.backend.service.graph.TransitGraphService transitGraphService;
 
     public BusController(
             BusSimulationService simulationService,
             BusRepository busRepository,
-            OwnerRepository ownerRepository
+            OwnerRepository ownerRepository,
+            com.bustracker.backend.service.graph.TransitGraphService transitGraphService
     ) {
         this.simulationService = simulationService;
         this.busRepository = busRepository;
         this.ownerRepository = ownerRepository;
+        this.transitGraphService = transitGraphService;
     }
 
     /*
@@ -63,7 +66,7 @@ public class BusController {
         );
     }
     /*
-     * Return active buses matching the selected origin and destination.
+     * Return active buses matching the selected origin and destination, taking into account travelDirection.
      */
     @GetMapping("/search")
     public ResponseEntity<List<Bus>> searchBuses(
@@ -76,7 +79,7 @@ public class BusController {
         }
 
         List<Bus> buses =
-                busRepository.findByActiveTrueAndOriginLocation_CityNameIgnoreCaseAndDestinationLocation_CityNameIgnoreCase(
+                busRepository.findActiveBusesByDirectionalRoute(
                         origin.trim(),
                         destination.trim()
                 );
@@ -120,20 +123,18 @@ public class BusController {
             response.put("busType", bus.getBusType());
 
             response.put("originCity", bus.getOriginLocation() != null ? bus.getOriginLocation().getCityName() : null);
-
             response.put("destinationCity", bus.getDestinationLocation() != null ? bus.getDestinationLocation().getCityName() : null);
 
             response.put("originLocation", bus.getOriginLocation());
-
             response.put("destinationLocation", bus.getDestinationLocation());
 
-            /*
-             * These are waypoint definitions,
-             * not actual bus stops.
-             */
             response.put("waypoints", bus.getWaypoints());
-
             response.put("active", bus.isActive());
+
+            response.put("travelDirection", bus.getTravelDirection() != null ? bus.getTravelDirection() : "FORWARD");
+            response.put("nextDepartureTime", bus.getNextDepartureTime());
+            response.put("nextTripDirection", bus.getNextTripDirection());
+            response.put("routePolyline", bus.getRoutePolyline());
 
             return ResponseEntity.ok(response);
 
@@ -268,6 +269,14 @@ public class BusController {
 
             bus.setWaypoints(waypoints);
 
+            bus.setRoutePolyline(request.getRoutePolyline());
+
+            if (request.getH3Cells() != null && !request.getH3Cells().isEmpty()) {
+                try {
+                    bus.setH3Cells(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(request.getH3Cells()));
+                } catch (Exception ignored) {}
+            }
+
             bus.setActive(true);
 
             bus.setOwner(owner);
@@ -279,10 +288,11 @@ public class BusController {
             busRepository.save(bus);
 
             // -----------------------------------------
-            // 11. Register live tracking & route
+            // 11. Register live tracking & in-memory transit graph
             // -----------------------------------------
 
             simulationService.registerLiveBus(bus, ownerUid);
+            transitGraphService.addOrUpdateBusRoute(bus);
 
             /*
              * Initial live position is the exact
@@ -316,6 +326,8 @@ public class BusController {
 
             response.put("waypoints", waypoints);
 
+            response.put("routePolyline", bus.getRoutePolyline());
+
             response.put("active", true);
 
             return ResponseEntity.ok(response);
@@ -337,7 +349,7 @@ public class BusController {
 
                                                 @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
 
-                                                @RequestBody Map<String, Object> payload) {
+                                                @RequestBody(required = false) Map<String, Object> payload) {
 
         try {
 
@@ -366,7 +378,12 @@ public class BusController {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Unauthorized access."));
             }
 
-            boolean activeState = payload.containsKey("active") && Boolean.parseBoolean(String.valueOf(payload.get("active")));
+            boolean activeState;
+            if (payload != null && payload.containsKey("active")) {
+                activeState = Boolean.parseBoolean(String.valueOf(payload.get("active")));
+            } else {
+                activeState = !bus.isActive();
+            }
 
             bus.setActive(activeState);
 
@@ -403,6 +420,122 @@ public class BusController {
         } catch (Exception e) {
 
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Auth failed: " + e.getMessage()));
+        }
+    }
+
+    /*
+     * Switch travel direction ("FORWARD" vs "REVERSE").
+     */
+    @PutMapping("/{id}/direction")
+    public ResponseEntity<?> switchDirection(
+            @PathVariable String id,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
+            @RequestBody Map<String, String> payload
+    ) {
+        if (authorizationHeader == null || !authorizationHeader.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Access Denied"));
+        }
+
+        try {
+            String idToken = authorizationHeader.substring(7);
+            FirebaseToken decodedToken = FirebaseAuth.getInstance().verifyIdToken(idToken);
+            String ownerUid = decodedToken.getUid();
+
+            Optional<Bus> existingBus = busRepository.findById(id);
+            if (existingBus.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Bus not found"));
+            }
+
+            Bus bus = existingBus.get();
+            if (bus.getOwner() == null || !bus.getOwner().getFirebaseUid().equals(ownerUid)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Unauthorized"));
+            }
+
+            String direction = payload.getOrDefault("direction", "FORWARD");
+            if (!"FORWARD".equalsIgnoreCase(direction) && !"REVERSE".equalsIgnoreCase(direction)) {
+                direction = "FORWARD";
+            }
+
+            bus.setTravelDirection(direction.toUpperCase());
+            busRepository.save(bus);
+
+            // Update live memory if bus is currently active
+            if (bus.isActive()) {
+                simulationService.registerLiveBus(bus, ownerUid);
+            }
+
+            return ResponseEntity.ok(Map.of(
+                    "status", "direction_updated",
+                    "travelDirection", bus.getTravelDirection(),
+                    "originCity", "REVERSE".equalsIgnoreCase(bus.getTravelDirection()) && bus.getDestinationLocation() != null
+                            ? bus.getDestinationLocation().getCityName()
+                            : (bus.getOriginLocation() != null ? bus.getOriginLocation().getCityName() : null),
+                    "destinationCity", "REVERSE".equalsIgnoreCase(bus.getTravelDirection()) && bus.getOriginLocation() != null
+                            ? bus.getOriginLocation().getCityName()
+                            : (bus.getDestinationLocation() != null ? bus.getDestinationLocation().getCityName() : null)
+            ));
+
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Direction update failed: " + e.getMessage()));
+        }
+    }
+
+    /*
+     * Set next scheduled trip start time and direction when bus is idle.
+     */
+    @PutMapping("/{id}/next-trip")
+    public ResponseEntity<?> setNextTrip(
+            @PathVariable String id,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
+            @RequestBody Map<String, String> payload
+    ) {
+        if (authorizationHeader == null || !authorizationHeader.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Access Denied"));
+        }
+
+        try {
+            String idToken = authorizationHeader.substring(7);
+            FirebaseToken decodedToken = FirebaseAuth.getInstance().verifyIdToken(idToken);
+            String ownerUid = decodedToken.getUid();
+
+            Optional<Bus> existingBus = busRepository.findById(id);
+            if (existingBus.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Bus not found"));
+            }
+
+            Bus bus = existingBus.get();
+            if (bus.getOwner() == null || !bus.getOwner().getFirebaseUid().equals(ownerUid)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Unauthorized"));
+            }
+
+            String nextTime = payload != null ? payload.get("nextDepartureTime") : null;
+            String nextDir = payload != null ? payload.get("nextTripDirection") : null;
+
+            if (nextTime != null && nextTime.trim().isEmpty()) {
+                nextTime = null;
+            }
+
+            bus.setNextDepartureTime(nextTime);
+            if (nextDir != null && (nextDir.equalsIgnoreCase("FORWARD") || nextDir.equalsIgnoreCase("REVERSE"))) {
+                bus.setNextTripDirection(nextDir.toUpperCase());
+            }
+
+            busRepository.save(bus);
+
+            // If bus is currently active, refresh live memory with the updated metadata.
+            // If bus is inactive, do NOT add to activeBuses (keep it off live GPS tracking).
+            if (bus.isActive()) {
+                simulationService.registerLiveBus(bus, ownerUid);
+            }
+
+            return ResponseEntity.ok(Map.of(
+                    "status", "next_trip_updated",
+                    "nextDepartureTime", bus.getNextDepartureTime() != null ? bus.getNextDepartureTime() : "",
+                    "nextTripDirection", bus.getNextTripDirection() != null ? bus.getNextTripDirection() : ""
+            ));
+
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Next trip update failed: " + e.getMessage()));
         }
     }
 

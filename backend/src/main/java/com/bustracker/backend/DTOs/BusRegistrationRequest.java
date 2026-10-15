@@ -14,6 +14,8 @@ public class BusRegistrationRequest {
     private RouteLocationRequest originLocation;
     private RouteLocationRequest destinationLocation;
     private List<RouteLocationRequest> middleStops;
+    private String routePolyline;
+    private List<String> h3Cells;
 
 
     @Data

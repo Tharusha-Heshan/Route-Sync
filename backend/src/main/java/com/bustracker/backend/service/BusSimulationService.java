@@ -90,21 +90,46 @@ public class BusSimulationService {
                                 bus.getId(),
                                 new LiveLocation(0, 0, 0, 0)
                         );
+
+                        boolean isReverse = "REVERSE".equalsIgnoreCase(bus.getTravelDirection());
+
+                        var originLoc = isReverse ? bus.getDestinationLocation() : bus.getOriginLocation();
+                        var destLoc = isReverse ? bus.getOriginLocation() : bus.getDestinationLocation();
+
+                        String originCity = originLoc != null ? originLoc.getCityName() : null;
+                        String destinationCity = destLoc != null ? destLoc.getCityName() : null;
+
+                        List<com.bustracker.backend.model.RouteWaypoint> currentWaypoints;
+                        if (bus.getWaypoints() != null && !bus.getWaypoints().isEmpty()) {
+                            if (isReverse) {
+                                currentWaypoints = new java.util.ArrayList<>(bus.getWaypoints());
+                                java.util.Collections.reverse(currentWaypoints);
+                            } else {
+                                currentWaypoints = bus.getWaypoints();
+                            }
+                        } else {
+                            currentWaypoints = java.util.Collections.emptyList();
+                        }
+
                         Map<String, Object> map = new java.util.HashMap<>();
                         map.put("id", bus.getId());
                         map.put("plateNumber", bus.getPlateNumber());
                         map.put("routeNumber", bus.getRouteNumber());
                         map.put("busType", bus.getBusType() != null ? bus.getBusType() : "Standard");
-                        map.put("originCity", bus.getOriginLocation() != null ? bus.getOriginLocation().getCityName() : null);
-                        map.put("destinationCity", bus.getDestinationLocation() != null ? bus.getDestinationLocation().getCityName() : null);
-                        map.put("originLocation", bus.getOriginLocation());
-                        map.put("destinationLocation", bus.getDestinationLocation());
-                        map.put("waypoints", bus.getWaypoints() != null ? bus.getWaypoints() : java.util.Collections.emptyList());
+                        map.put("originCity", originCity);
+                        map.put("destinationCity", destinationCity);
+                        map.put("originLocation", originLoc);
+                        map.put("destinationLocation", destLoc);
+                        map.put("waypoints", currentWaypoints);
                         map.put("latitude", loc.latitude());
                         map.put("longitude", loc.longitude());
                         map.put("speed", loc.speed());
                         map.put("heading", loc.heading());
                         map.put("active", bus.isActive());
+                        map.put("travelDirection", bus.getTravelDirection() != null ? bus.getTravelDirection() : "FORWARD");
+                        map.put("nextDepartureTime", bus.getNextDepartureTime());
+                        map.put("nextTripDirection", bus.getNextTripDirection());
+                        map.put("routePolyline", bus.getRoutePolyline());
                         return map;
                     })
                     .toList();

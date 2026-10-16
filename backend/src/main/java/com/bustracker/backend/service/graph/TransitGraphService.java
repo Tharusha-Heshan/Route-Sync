@@ -81,6 +81,8 @@ public class TransitGraphService {
         removeBusFromIndex(bus.getId());
 
         int colorIdx = Math.abs(bus.getId().hashCode()) % ROUTE_COLORS.length;
+        List<PolylineDecoder.LatLng> polyPoints = resolvePolylinePoints(bus);
+
         RouteNode node = RouteNode.builder()
                 .busId(bus.getId())
                 .routeNumber(bus.getRouteNumber() != null ? bus.getRouteNumber() : "Unknown")
@@ -91,6 +93,7 @@ public class TransitGraphService {
                 .color(ROUTE_COLORS[colorIdx])
                 .totalHexagons(cells.size())
                 .h3Cells(cells)
+                .polylinePoints(polyPoints)
                 .active(bus.isActive())
                 .build();
 
@@ -239,22 +242,12 @@ public class TransitGraphService {
     }
 
     /**
-     * Resolves H3 cells from bus entity:
-     * 1. Already stored in bus.getH3Cells()
-     * 2. Decoded from routePolyline
-     * 3. Fallback: stop coordinates
+     * Resolves decoded Polyline LatLng points from bus entity:
+     * 1. Decoded from routePolyline
+     * 2. Fallback: origin, waypoints, destination
      */
-    private List<String> resolveH3Cells(Bus bus) {
-        if (bus.getH3Cells() != null && !bus.getH3Cells().isBlank()) {
-            try {
-                return objectMapper.readValue(bus.getH3Cells(), new TypeReference<List<String>>() {});
-            } catch (Exception e) {
-                log.warn("[TransitGraph] Could not parse existing h3Cells for bus {}: {}", bus.getId(), e.getMessage());
-            }
-        }
-
-        if (h3 == null) return Collections.emptyList();
-
+    private List<PolylineDecoder.LatLng> resolvePolylinePoints(Bus bus) {
+        if (bus == null) return Collections.emptyList();
         List<PolylineDecoder.LatLng> coords = new ArrayList<>();
 
         if (bus.getRoutePolyline() != null && !bus.getRoutePolyline().isBlank()) {
@@ -290,6 +283,24 @@ public class TransitGraphService {
             }
         }
 
+        return coords;
+    }
+
+    private List<String> resolveH3Cells(Bus bus) {
+        return resolveH3Cells(bus, resolvePolylinePoints(bus));
+    }
+
+    private List<String> resolveH3Cells(Bus bus, List<PolylineDecoder.LatLng> coords) {
+        if (bus.getH3Cells() != null && !bus.getH3Cells().isBlank()) {
+            try {
+                return objectMapper.readValue(bus.getH3Cells(), new TypeReference<List<String>>() {});
+            } catch (Exception e) {
+                log.warn("[TransitGraph] Could not parse existing h3Cells for bus {}: {}", bus.getId(), e.getMessage());
+            }
+        }
+
+        if (h3 == null || coords == null) return Collections.emptyList();
+
         Set<String> cellSet = new LinkedHashSet<>();
         for (PolylineDecoder.LatLng pt : coords) {
             try {
@@ -316,6 +327,379 @@ public class TransitGraphService {
         data.put("totalEdges", allEdges.size());
 
         return data;
+    }
+
+    /**
+     * Phase 1: Smart Direct Bus Route Matcher
+     * Finds and ranks all direct bus routes that can take the passenger from origin to destination
+     * within walking distance tiers (dist 0 = ~175m, dist 1 = ~350m, dist 2 = ~650m).
+     */
+    public List<DirectRouteOption> findDirectRoutes(double originLat, double originLng, double destLat, double destLng) {
+        List<DirectRouteOption> matches = new ArrayList<>();
+        if (h3 == null || nodes.isEmpty()) {
+            return matches;
+        }
+
+        String originHex;
+        String destHex;
+        try {
+            originHex = h3.latLngToCellAddress(originLat, originLng, H3_RESOLUTION);
+            destHex = h3.latLngToCellAddress(destLat, destLng, H3_RESOLUTION);
+        } catch (Exception e) {
+            log.error("[TransitGraph] Invalid coordinates for direct journey search", e);
+            return matches;
+        }
+
+        // 1. Build concentric rings for Origin (Pickup) and Destination (Drop-off)
+        // Level 0: 0m, Level 1: ~300m, Level 2: ~600m
+        Map<String, Integer> originRings = new HashMap<>();
+        Map<String, Integer> destRings = new HashMap<>();
+
+        try {
+            List<List<String>> origRingsList = h3.gridDiskDistances(originHex, 2);
+            for (int lvl = 0; lvl < origRingsList.size(); lvl++) {
+                for (String hex : origRingsList.get(lvl)) {
+                    originRings.putIfAbsent(hex, lvl);
+                }
+            }
+
+            List<List<String>> destRingsList = h3.gridDiskDistances(destHex, 2);
+            for (int lvl = 0; lvl < destRingsList.size(); lvl++) {
+                for (String hex : destRingsList.get(lvl)) {
+                    destRings.putIfAbsent(hex, lvl);
+                }
+            }
+        } catch (Exception e) {
+            log.error("[TransitGraph] Failed to generate grid disks for journey search", e);
+            return matches;
+        }
+
+        // 2. Scan all routes in memory
+        for (RouteNode node : nodes.values()) {
+            List<String> routeCells = node.getH3Cells();
+            if (routeCells == null || routeCells.isEmpty()) continue;
+
+            // Collect all candidate matching cell indices for origin and destination
+            List<Integer> originMatches = new ArrayList<>();
+            List<Integer> destMatches = new ArrayList<>();
+
+            for (int i = 0; i < routeCells.size(); i++) {
+                String cell = routeCells.get(i);
+                if (originRings.containsKey(cell)) {
+                    originMatches.add(i);
+                }
+                if (destRings.containsKey(cell)) {
+                    destMatches.add(i);
+                }
+            }
+
+            if (originMatches.isEmpty() || destMatches.isEmpty()) {
+                continue;
+            }
+
+            // Find best pair for FORWARD (p < d)
+            int bestForwardP = -1, bestForwardD = -1, bestForwardWalk = Integer.MAX_VALUE;
+            int bestFwdPLvl = 99, bestFwdDLvl = 99;
+            String bestFwdPHex = null, bestFwdDHex = null;
+
+            for (int p : originMatches) {
+                String pHex = routeCells.get(p);
+                int pLvl = originRings.get(pHex);
+                for (int d : destMatches) {
+                    if (p < d) {
+                        String dHex = routeCells.get(d);
+                        int dLvl = destRings.get(dHex);
+                        int score = pLvl * 300 + dLvl * 300 + (d - p);
+                        if (score < bestForwardWalk) {
+                            bestForwardWalk = score;
+                            bestForwardP = p;
+                            bestForwardD = d;
+                            bestFwdPLvl = pLvl;
+                            bestFwdDLvl = dLvl;
+                            bestFwdPHex = pHex;
+                            bestFwdDHex = dHex;
+                        }
+                    }
+                }
+            }
+
+            // Find best pair for REVERSE (p > d) (return trips)
+            int bestReverseP = -1, bestReverseD = -1, bestReverseWalk = Integer.MAX_VALUE;
+            int bestRevPLvl = 99, bestRevDLvl = 99;
+            String bestRevPHex = null, bestRevDHex = null;
+
+            for (int p : originMatches) {
+                String pHex = routeCells.get(p);
+                int pLvl = originRings.get(pHex);
+                for (int d : destMatches) {
+                    if (p > d) {
+                        String dHex = routeCells.get(d);
+                        int dLvl = destRings.get(dHex);
+                        int score = pLvl * 300 + dLvl * 300 + (p - d);
+                        if (score < bestReverseWalk) {
+                            bestReverseWalk = score;
+                            bestReverseP = p;
+                            bestReverseD = d;
+                            bestRevPLvl = pLvl;
+                            bestRevDLvl = dLvl;
+                            bestRevPHex = pHex;
+                            bestRevDHex = dHex;
+                        }
+                    }
+                }
+            }
+
+            boolean hasForward = bestForwardP != -1 && bestForwardD != -1;
+            boolean hasReverse = bestReverseP != -1 && bestReverseD != -1;
+
+            if (!hasForward && !hasReverse) {
+                continue;
+            }
+
+            // Select direction with minimal walking
+            boolean isReverse;
+            int bestP, bestD, pLvl, dLvl;
+            String matchedPickupHex, matchedDropoffHex;
+
+            if (hasForward && hasReverse) {
+                if (bestForwardWalk <= bestReverseWalk) {
+                    bestP = bestForwardP;
+                    bestD = bestForwardD;
+                    pLvl = bestFwdPLvl;
+                    dLvl = bestFwdDLvl;
+                    matchedPickupHex = bestFwdPHex;
+                    matchedDropoffHex = bestFwdDHex;
+                    isReverse = false;
+                } else {
+                    bestP = bestReverseP;
+                    bestD = bestReverseD;
+                    pLvl = bestRevPLvl;
+                    dLvl = bestRevDLvl;
+                    matchedPickupHex = bestRevPHex;
+                    matchedDropoffHex = bestRevDHex;
+                    isReverse = true;
+                }
+            } else if (hasForward) {
+                bestP = bestForwardP;
+                bestD = bestForwardD;
+                pLvl = bestFwdPLvl;
+                dLvl = bestFwdDLvl;
+                matchedPickupHex = bestFwdPHex;
+                matchedDropoffHex = bestFwdDHex;
+                isReverse = false;
+            } else {
+                bestP = bestReverseP;
+                bestD = bestReverseD;
+                pLvl = bestRevPLvl;
+                dLvl = bestRevDLvl;
+                matchedPickupHex = bestRevPHex;
+                matchedDropoffHex = bestRevDHex;
+                isReverse = true;
+            }
+
+            // 3. Resolve exact asphalt Road Projection details from polyline
+            Bus busEntity = busRepository.findById(node.getBusId()).orElse(null);
+            List<PolylineDecoder.LatLng> polyPoints = node.getPolylinePoints();
+            if (polyPoints == null || polyPoints.isEmpty()) {
+                if (busEntity != null) {
+                    polyPoints = resolvePolylinePoints(busEntity);
+                }
+            }
+
+            int bestBoardIndex = -1;
+            int bestAlightIndex = -1;
+            double boardLat = originLat;
+            double boardLng = originLng;
+            double alightLat = destLat;
+            double alightLng = destLng;
+            int pickupWalkMeters = 0;
+            int dropoffWalkMeters = 0;
+
+            if (polyPoints != null && !polyPoints.isEmpty()) {
+                // Find closest polyline vertex to origin pin
+                double minBoardDist = Double.MAX_VALUE;
+                for (int i = 0; i < polyPoints.size(); i++) {
+                    PolylineDecoder.LatLng pt = polyPoints.get(i);
+                    double dist = haversineMeters(originLat, originLng, pt.latitude(), pt.longitude());
+                    if (dist < minBoardDist) {
+                        minBoardDist = dist;
+                        bestBoardIndex = i;
+                    }
+                }
+
+                // Find closest polyline vertex to destination pin
+                double minAlightDist = Double.MAX_VALUE;
+                for (int i = 0; i < polyPoints.size(); i++) {
+                    PolylineDecoder.LatLng pt = polyPoints.get(i);
+                    double dist = haversineMeters(destLat, destLng, pt.latitude(), pt.longitude());
+                    if (dist < minAlightDist) {
+                        minAlightDist = dist;
+                        bestAlightIndex = i;
+                    }
+                }
+
+                if (bestBoardIndex >= 0) {
+                    boardLat = polyPoints.get(bestBoardIndex).latitude();
+                    boardLng = polyPoints.get(bestBoardIndex).longitude();
+                    pickupWalkMeters = (int) Math.round(minBoardDist);
+                }
+                if (bestAlightIndex >= 0) {
+                    alightLat = polyPoints.get(bestAlightIndex).latitude();
+                    alightLng = polyPoints.get(bestAlightIndex).longitude();
+                    dropoffWalkMeters = (int) Math.round(minAlightDist);
+                }
+            } else {
+                // Fallback to hex centroids if polyline is not available
+                try {
+                    com.uber.h3core.util.LatLng pCoord = h3.cellToLatLng(matchedPickupHex);
+                    boardLat = pCoord.lat;
+                    boardLng = pCoord.lng;
+
+                    com.uber.h3core.util.LatLng dCoord = h3.cellToLatLng(matchedDropoffHex);
+                    alightLat = dCoord.lat;
+                    alightLng = dCoord.lng;
+                } catch (Exception ignored) {}
+                pickupWalkMeters = (int) Math.round(haversineMeters(originLat, originLng, boardLat, boardLng));
+                dropoffWalkMeters = (int) Math.round(haversineMeters(alightLat, alightLng, destLat, destLng));
+                bestBoardIndex = bestP;
+                bestAlightIndex = bestD;
+            }
+
+            int totalWalk = pickupWalkMeters + dropoffWalkMeters;
+            int rideStops = Math.abs(bestD - bestP);
+
+            // Compute ride distance in km along the road polyline
+            double rideKm = 0.0;
+            if (polyPoints != null && polyPoints.size() > 1 && bestBoardIndex >= 0 && bestAlightIndex >= 0) {
+                int startIdx = Math.min(bestBoardIndex, bestAlightIndex);
+                int endIdx = Math.max(bestBoardIndex, bestAlightIndex);
+                double segmentMeters = 0.0;
+                for (int k = startIdx; k < endIdx; k++) {
+                    segmentMeters += haversineMeters(
+                            polyPoints.get(k).latitude(), polyPoints.get(k).longitude(),
+                            polyPoints.get(k + 1).latitude(), polyPoints.get(k + 1).longitude()
+                    );
+                }
+                rideKm = Math.round((segmentMeters / 1000.0) * 10.0) / 10.0;
+            }
+
+            // Direction based on polyline index progression: forward if board <= alight, reverse if return trip
+            String travelDirection = (bestBoardIndex <= bestAlightIndex) ? "FORWARD" : "REVERSE";
+            String originCity = "REVERSE".equals(travelDirection) ? node.getDestinationCity() : node.getOriginCity();
+            String destinationCity = "REVERSE".equals(travelDirection) ? node.getOriginCity() : node.getDestinationCity();
+
+            String boardName = findRoadPointName(busEntity, boardLat, boardLng, node.getRouteNumber(), "Boarding Point");
+            String alightName = findRoadPointName(busEntity, alightLat, alightLng, node.getRouteNumber(), "Drop-off Point");
+
+            String polyline = (busEntity != null) ? busEntity.getRoutePolyline() : null;
+            int totalPoints = (polyPoints != null) ? polyPoints.size() : node.getTotalHexagons();
+
+            DirectRouteOption option = DirectRouteOption.builder()
+                    .busId(node.getBusId())
+                    .routeNumber(node.getRouteNumber())
+                    .plateNumber(node.getPlateNumber())
+                    .busType(node.getBusType())
+                    .originCity(originCity)
+                    .destinationCity(destinationCity)
+                    .color(node.getColor())
+                    .boardStopName(boardName)
+                    .boardStopLat(boardLat)
+                    .boardStopLng(boardLng)
+                    .pickupWalkMeters(pickupWalkMeters)
+                    .pickupDistanceLevel(pLvl)
+                    .pickupHex(matchedPickupHex)
+                    .alightStopName(alightName)
+                    .alightStopLat(alightLat)
+                    .alightStopLng(alightLng)
+                    .dropoffWalkMeters(dropoffWalkMeters)
+                    .dropoffDistanceLevel(dLvl)
+                    .dropoffHex(matchedDropoffHex)
+                    .totalWalkMeters(totalWalk)
+                    .totalRideStops(rideStops)
+                    .hasLiveBus(node.isActive())
+                    .travelDirection(travelDirection)
+                    .boardPolylineIndex(bestBoardIndex)
+                    .alightPolylineIndex(bestAlightIndex)
+                    .totalPolylinePoints(totalPoints)
+                    .rideDistanceKm(rideKm)
+                    .routePolyline(polyline)
+                    .build();
+
+            matches.add(option);
+        }
+
+        // 4. Rank options: Lowest total walk distance first, preferring active live buses
+        matches.sort((a, b) -> {
+            int scoreA = a.getTotalWalkMeters() + (a.isHasLiveBus() ? 0 : 400);
+            int scoreB = b.getTotalWalkMeters() + (b.isHasLiveBus() ? 0 : 400);
+            return Integer.compare(scoreA, scoreB);
+        });
+
+        return matches;
+    }
+
+    /**
+     * Resolves human-friendly road point name:
+     * If near a known origin/destination/waypoint landmark (<1500m), formats as "Near [City] (Route [No])".
+     * Otherwise, formats transparently as "Route [No] [PointType]" without inventing fictitious intermediate stops.
+     */
+    private String findRoadPointName(Bus bus, double lat, double lng, String routeNumber, String pointType) {
+        if (bus == null) {
+            return "Route " + (routeNumber != null ? routeNumber : "") + " " + pointType;
+        }
+
+        String bestName = null;
+        double minDistance = Double.MAX_VALUE;
+
+        if (bus.getOriginLocation() != null) {
+            double d = haversineMeters(lat, lng, bus.getOriginLocation().getLatitude(), bus.getOriginLocation().getLongitude());
+            if (d < minDistance) {
+                minDistance = d;
+                String city = bus.getOriginLocation().getCityName();
+                String place = bus.getOriginLocation().getPlaceName();
+                bestName = (city != null && !city.isBlank()) ? city : place;
+            }
+        }
+
+        if (bus.getDestinationLocation() != null) {
+            double d = haversineMeters(lat, lng, bus.getDestinationLocation().getLatitude(), bus.getDestinationLocation().getLongitude());
+            if (d < minDistance) {
+                minDistance = d;
+                String city = bus.getDestinationLocation().getCityName();
+                String place = bus.getDestinationLocation().getPlaceName();
+                bestName = (city != null && !city.isBlank()) ? city : place;
+            }
+        }
+
+        if (bus.getWaypoints() != null) {
+            for (RouteWaypoint wp : bus.getWaypoints()) {
+                if (wp.getLocation() != null) {
+                    double d = haversineMeters(lat, lng, wp.getLocation().getLatitude(), wp.getLocation().getLongitude());
+                    if (d < minDistance) {
+                        minDistance = d;
+                        String city = wp.getLocation().getCityName();
+                        String place = wp.getLocation().getPlaceName();
+                        bestName = (city != null && !city.isBlank()) ? city : place;
+                    }
+                }
+            }
+        }
+
+        if (bestName != null && minDistance < 1500) {
+            return "Near " + bestName + " (Route " + (routeNumber != null ? routeNumber : "") + ")";
+        }
+
+        return "Route " + (routeNumber != null ? routeNumber : "") + " " + pointType;
+    }
+
+    private double haversineMeters(double lat1, double lng1, double lat2, double lng2) {
+        final double R = 6371000;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
+                        Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
     private int getTotalEdgesCount() {

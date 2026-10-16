@@ -1,0 +1,35 @@
+package com.bustracker.backend.controller;
+
+import com.bustracker.backend.service.graph.DirectRouteOption;
+import com.bustracker.backend.service.graph.TransitGraphService;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/journey")
+@CrossOrigin(origins = "*")
+public class JourneyController {
+
+    private final TransitGraphService transitGraphService;
+
+    public JourneyController(TransitGraphService transitGraphService) {
+        this.transitGraphService = transitGraphService;
+    }
+
+    /**
+     * Phase 1: Smart Direct Bus Route Matching
+     * GET /api/journey/direct?originLat=...&originLng=...&destLat=...&destLng=...
+     */
+    @GetMapping("/direct")
+    public ResponseEntity<List<DirectRouteOption>> getDirectRoutes(
+            @RequestParam double originLat,
+            @RequestParam double originLng,
+            @RequestParam double destLat,
+            @RequestParam double destLng
+    ) {
+        List<DirectRouteOption> matches = transitGraphService.findDirectRoutes(originLat, originLng, destLat, destLng);
+        return ResponseEntity.ok(matches);
+    }
+}

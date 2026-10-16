@@ -21,5 +21,6 @@ public class RouteNode {
     private String color;
     private int totalHexagons;
     private List<String> h3Cells;
+    private List<com.bustracker.backend.service.mock.PolylineDecoder.LatLng> polylinePoints;
     private boolean active;
 }

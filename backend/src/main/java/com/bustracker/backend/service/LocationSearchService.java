@@ -23,6 +23,9 @@ public class LocationSearchService {
     private static final String NOMINATIM_URL =
             "https://nominatim.openstreetmap.org/search";
 
+    private static final String NOMINATIM_REVERSE_URL =
+            "https://nominatim.openstreetmap.org/reverse";
+
     private static final String USER_AGENT =
             "OmniBusTracker/1.0 (bus tracking application)";
 
@@ -160,6 +163,65 @@ public class LocationSearchService {
 
             return Collections.emptyList();
         }
+    }
+
+    public Map<String, Object> reverseGeocode(double latitude, double longitude) {
+        try {
+            String url = NOMINATIM_REVERSE_URL
+                    + "?lat=" + latitude
+                    + "&lon=" + longitude
+                    + "&format=jsonv2"
+                    + "&addressdetails=1";
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .header("User-Agent", USER_AGENT)
+                    .header("Accept", "application/json")
+                    .timeout(Duration.ofSeconds(6))
+                    .GET()
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+
+            if (response.statusCode() == 200) {
+                JsonNode root = objectMapper.readTree(response.body());
+                if (root != null && !root.isMissingNode()) {
+                    String placeName = root.path("display_name").asText("");
+                    String placeId = root.path("place_id").asText("");
+                    String cityName = extractCityName(root.path("address"));
+
+                    // Extract simplified place name: first two comma segments (e.g. "Maharagama Clock Tower, High Level Road")
+                    String simplifiedName = placeName;
+                    if (placeName.contains(",")) {
+                        String[] parts = placeName.split(",");
+                        if (parts.length >= 2) {
+                            simplifiedName = parts[0].trim() + ", " + parts[1].trim();
+                        } else if (parts.length == 1) {
+                            simplifiedName = parts[0].trim();
+                        }
+                    }
+
+                    Map<String, Object> location = new HashMap<>();
+                    location.put("placeId", placeId.isBlank() ? "pin-" + System.currentTimeMillis() : placeId);
+                    location.put("placeName", simplifiedName.isBlank() ? String.format(java.util.Locale.US, "Location (%.4f, %.4f)", latitude, longitude) : simplifiedName);
+                    location.put("cityName", cityName);
+                    location.put("latitude", latitude);
+                    location.put("longitude", longitude);
+                    return location;
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Nominatim reverse geocode failed: " + e.getMessage());
+        }
+
+        // Fallback placeholder
+        Map<String, Object> fallback = new HashMap<>();
+        fallback.put("placeId", "pin-" + System.currentTimeMillis());
+        fallback.put("placeName", String.format(java.util.Locale.US, "Pinned Location (%.4f, %.4f)", latitude, longitude));
+        fallback.put("cityName", "");
+        fallback.put("latitude", latitude);
+        fallback.put("longitude", longitude);
+        return fallback;
     }
 
     private String extractCityName(

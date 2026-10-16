@@ -4,7 +4,7 @@ import { decodePolyline } from "../lib/routeDirections";
 import BusMap from "../components/common/BusMap";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { useNavigate } from "react-router-dom";
-import { Bus, Compass, X, Hexagon } from "lucide-react";
+import { Bus, Compass, X, Hexagon, Sliders } from "lucide-react";
 
 import BusSearchTab from "../components/user/BusSearchTab";
 import LiveTrackingCard from "../components/user/LiveTrackingCard";
@@ -41,6 +41,7 @@ export default function UserDashboard() {
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState(null);
   const [showH3Hexagons, setShowH3Hexagons] = useState(true);
+  const [devMode, setDevMode] = useState(false);
 
   // Compute multi-level H3 hexagons (dist0, dist1, dist2) for the currently selected route
   const h3Layers = useMemo(() => {
@@ -77,13 +78,14 @@ export default function UserDashboard() {
   const [passengerRouteWarning, setPassengerRouteWarning] = useState(null);
   const lastEtaRequestRef = useRef(0);
 
-  // Passenger Custom Journey State
-  const [originLocation, setOriginLocation] = useState(null);
-  const [destinationLocation, setDestinationLocation] = useState(null);
-  const [middleStops, setMiddleStops] = useState([]);
-  const [newMiddleLocation, setNewMiddleLocation] = useState(null);
-  const dragItem = useRef(null);
-  const dragOverItem = useRef(null);
+  // Passenger Journey Planner & Direct Routes State
+  const [pickupLocation, setPickupLocation] = useState(null);
+  const [dropoffLocation, setDropoffLocation] = useState(null);
+  const [pinPickerMode, setPinPickerMode] = useState(null); // 'pickup' | 'dropoff' | null
+  const [directRoutes, setDirectRoutes] = useState([]);
+  const [directRoutesLoading, setDirectRoutesLoading] = useState(false);
+  const [directRoutesError, setDirectRoutesError] = useState(null);
+  const [selectedDirectRoute, setSelectedDirectRoute] = useState(null);
 
   // 1. Load Initial Bus Origin / Destination Cities from DB
   useEffect(() => {
@@ -389,81 +391,141 @@ export default function UserDashboard() {
     setPassengerLocationError(null);
   };
 
-  // Custom Journey Location Handlers
+  // Reverse geocode helper for map pins & location lookups
+  const reverseGeocodePin = async (lat, lng) => {
+    try {
+      const resp = await fetch(`/api/locations/reverse?lat=${lat}&lng=${lng}`);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.placeName) {
+          return data;
+        }
+      }
+    } catch (err) {
+      console.warn("Backend reverse geocode failed, trying OSM fallback:", err);
+    }
+
+    try {
+      const resp = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=jsonv2&addressdetails=1`
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        let name = data.display_name || `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+        if (name.includes(",")) {
+          const parts = name.split(",");
+          name = parts.slice(0, 2).map((p) => p.trim()).join(", ");
+        }
+        return {
+          placeId: `pin-${Date.now()}`,
+          placeName: name,
+          cityName: data.address?.city || data.address?.town || data.address?.suburb || "",
+          latitude: lat,
+          longitude: lng,
+        };
+      }
+    } catch (osmErr) {
+      console.warn("OSM reverse geocode failed:", osmErr);
+    }
+
+    return {
+      placeId: `pin-${Date.now()}`,
+      placeName: `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+      cityName: "",
+      latitude: lat,
+      longitude: lng,
+    };
+  };
+
+  const handlePickupPinned = async ({ lat, lng }) => {
+    // 1. Immediately drop the pin on map with 0ms latency
+    setPickupLocation({
+      placeId: `pin-${Date.now()}`,
+      placeName: "Locating address...",
+      cityName: "",
+      latitude: lat,
+      longitude: lng,
+    });
+    setPinPickerMode(null);
+
+    // 2. Fetch human-readable name in background
+    const loc = await reverseGeocodePin(lat, lng);
+    setPickupLocation(loc);
+  };
+
+  const handleDropoffPinned = async ({ lat, lng }) => {
+    // 1. Immediately drop the pin on map with 0ms latency
+    setDropoffLocation({
+      placeId: `pin-${Date.now()}`,
+      placeName: "Locating address...",
+      cityName: "",
+      latitude: lat,
+      longitude: lng,
+    });
+    setPinPickerMode(null);
+
+    // 2. Fetch human-readable name in background
+    const loc = await reverseGeocodePin(lat, lng);
+    setDropoffLocation(loc);
+  };
+
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
-      setRouteError("Geolocation is not supported by this browser.");
+      setDirectRoutesError("Geolocation is not supported by this browser.");
       return;
     }
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setOriginLocation({
-          placeId: "",
-          placeName: "Current location",
-          cityName: "",
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
+      async (position) => {
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+        const loc = await reverseGeocodePin(lat, lng);
+        setPickupLocation({
+          ...loc,
+          placeName: loc.placeName || "My Current Location",
         });
-        setRouteError(null);
+        setPinPickerMode(null);
       },
       (error) => {
         console.error("Failed to get current location:", error);
-        setRouteError("Could not get your current location. Check location permission.");
+        setDirectRoutesError("Could not get your current location. Check browser location permissions.");
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
     );
   };
 
-  const handleAddMiddleStop = () => {
-    if (!newMiddleLocation) return;
-    setMiddleStops((prev) => [...prev, { location: newMiddleLocation }]);
-    setNewMiddleLocation(null);
-  };
-
-  const removeMiddleStop = (index) => {
-    setMiddleStops((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const handleDragStart = (index) => {
-    dragItem.current = index;
-  };
-
-  const handleDragEnter = (index) => {
-    dragOverItem.current = index;
-  };
-
-  const handleDrop = () => {
-    if (dragItem.current === null || dragOverItem.current === null) return;
-    const updated = [...middleStops];
-    const dragged = updated[dragItem.current];
-    updated.splice(dragItem.current, 1);
-    updated.splice(dragOverItem.current, 0, dragged);
-    setMiddleStops(updated);
-    dragItem.current = null;
-    dragOverItem.current = null;
-  };
-
   const handleSwap = () => {
-    const oldOrigin = originLocation;
-    setOriginLocation(destinationLocation);
-    setDestinationLocation(oldOrigin);
-    setSelectedRoute(null);
-    setRouteError(null);
+    const oldPickup = pickupLocation;
+    setPickupLocation(dropoffLocation);
+    setDropoffLocation(oldPickup);
+    setPinPickerMode(null);
   };
 
   const handleClearJourney = () => {
-    setOriginLocation(null);
-    setDestinationLocation(null);
-    setMiddleStops([]);
-    setNewMiddleLocation(null);
+    setPickupLocation(null);
+    setDropoffLocation(null);
+    setPinPickerMode(null);
+    setDirectRoutes([]);
+    setSelectedDirectRoute(null);
     setSelectedRoute(null);
-    setRouteError(null);
+    setDirectRoutesError(null);
   };
 
   const handleTabChange = (tab) => {
     setActiveTab(tab);
-    setSelectedRoute(null);
-    setRouteError(null);
+    setPinPickerMode(null);
+    if (tab === "bus") {
+      setSelectedDirectRoute(null);
+      setSelectedRoute(null);
+    } else if (tab === "journey") {
+      setSelectedBus(null);
+      if (selectedDirectRoute) {
+        handleSelectDirectRoute(selectedDirectRoute);
+      } else if (directRoutes.length > 0) {
+        handleSelectDirectRoute(directRoutes[0]);
+      } else {
+        setSelectedRoute(null);
+      }
+    }
   };
 
   // 7. Generate Route Polyline for Selected Registered Bus
@@ -616,99 +678,154 @@ export default function UserDashboard() {
     };
   }, [selectedBus]);
 
-  // 8. Generate Route for Custom Journey Planner
+  // Direct Route Selection & Map Polyline Setup
+  const handleSelectDirectRoute = (option) => {
+    setSelectedDirectRoute(option);
+    if (!option) {
+      setSelectedRoute(null);
+      return;
+    }
+
+    try {
+      let path = [];
+      if (option.routePolyline) {
+        const poly = option.routePolyline.trim();
+        if (poly.startsWith("[") && poly.endsWith("]")) {
+          path = JSON.parse(poly);
+        } else {
+          path = decodePolyline(poly);
+        }
+      }
+
+      // If this is a return/reverse trip, reverse the polyline coordinates for correct directional rendering
+      if (option.travelDirection === "REVERSE" && Array.isArray(path)) {
+        path = [...path].reverse();
+      }
+
+      const stopMarkers = [];
+      // Exact Boarding Stop coordinates from backend
+      if (option.boardStopLat && option.boardStopLng) {
+        stopMarkers.push({
+          lat: Number(option.boardStopLat),
+          lng: Number(option.boardStopLng),
+          name: `Board: ${option.boardStopName || "Boarding Point"} (${option.pickupWalkMeters}m walk)`,
+          type: "origin",
+        });
+      } else if (Array.isArray(path) && path.length > 0) {
+        stopMarkers.push({
+          lat: Number(path[0].latitude),
+          lng: Number(path[0].longitude),
+          name: `Board: ${option.boardStopName || "Boarding Point"}`,
+          type: "origin",
+        });
+      }
+
+      // Exact Alighting Stop coordinates from backend
+      if (option.alightStopLat && option.alightStopLng) {
+        stopMarkers.push({
+          lat: Number(option.alightStopLat),
+          lng: Number(option.alightStopLng),
+          name: `Alight: ${option.alightStopName || "Drop-off Point"} (${option.dropoffWalkMeters}m walk)`,
+          type: "destination",
+        });
+      } else if (Array.isArray(path) && path.length > 0) {
+        stopMarkers.push({
+          lat: Number(path[path.length - 1].latitude),
+          lng: Number(path[path.length - 1].longitude),
+          name: `Alight: ${option.alightStopName || "Drop-off Point"}`,
+          type: "destination",
+        });
+      }
+
+      setSelectedRoute({
+        id: option.busId || `route-${option.routeNumber}`,
+        name: `Route ${option.routeNumber} (${option.originCity} ➔ ${option.destinationCity})`,
+        color: option.color || "#10b981",
+        path,
+        stopMarkers,
+        distanceMeters: null,
+        durationMillis: null,
+      });
+    } catch (err) {
+      console.error("Failed to decode direct route polyline:", err);
+    }
+  };
+
+  // 8. Query Direct Matching Bus Routes whenever Pickup or Dropoff changes
   useEffect(() => {
     let isMounted = true;
     if (activeTab !== "journey") return;
 
-    if (selectedBus) {
-      setSelectedBus(null);
-    }
-
-    if (!originLocation || !destinationLocation) {
+    if (!pickupLocation || !dropoffLocation) {
+      setDirectRoutes([]);
+      setDirectRoutesLoading(false);
+      setDirectRoutesError(null);
+      setSelectedDirectRoute(null);
       setSelectedRoute(null);
-      setRouteLoading(false);
       return;
     }
 
-    async function generatePassengerRoute() {
-      try {
-        setRouteLoading(true);
-        setRouteError(null);
+    const pLat = Number(pickupLocation.latitude);
+    const pLng = Number(pickupLocation.longitude);
+    const dLat = Number(dropoffLocation.latitude);
+    const dLng = Number(dropoffLocation.longitude);
 
-        const googleMaps = await loadGoogleMaps();
+    if (
+      !Number.isFinite(pLat) ||
+      !Number.isFinite(pLng) ||
+      !Number.isFinite(dLat) ||
+      !Number.isFinite(dLng)
+    ) {
+      return;
+    }
+
+    async function searchDirectRoutes() {
+      try {
+        setDirectRoutesLoading(true);
+        setDirectRoutesError(null);
+
+        const url = `/api/journey/direct?originLat=${pLat}&originLng=${pLng}&destLat=${dLat}&destLng=${dLng}`;
+        const response = await fetch(url);
         if (!isMounted) return;
 
-        const { Route: GoogleRoute } = await googleMaps.importLibrary("routes");
-        const waypoints = [...middleStops]
-          .map((stop) => stop.location || stop)
-          .filter(Boolean);
-
-        const routePoints = [originLocation, ...waypoints, destinationLocation];
-        const intermediates = routePoints.slice(1, -1).map((point) => ({
-          location: { lat: Number(point.latitude), lng: Number(point.longitude) },
-          via: true,
-        }));
-
-        const result = await GoogleRoute.computeRoutes({
-          origin: { lat: Number(originLocation.latitude), lng: Number(originLocation.longitude) },
-          destination: { lat: Number(destinationLocation.latitude), lng: Number(destinationLocation.longitude) },
-          intermediates,
-          travelMode: "DRIVING",
-          fields: ["path", "distanceMeters", "durationMillis"],
-          polylineQuality: "HIGH_QUALITY",
-          optimizeWaypointOrder: false,
-        });
-
-        if (!result.routes || result.routes.length === 0) {
-          throw new Error("Google returned no route.");
+        if (!response.ok) {
+          throw new Error(`Journey service returned ${response.status}`);
         }
 
-        const route = result.routes[0];
-        const roadPath = (route.path || []).map((point) => ({
-          latitude: typeof point.lat === "function" ? point.lat() : point.lat,
-          longitude: typeof point.lng === "function" ? point.lng() : point.lng,
-        }));
-
-        const stopMarkers = routePoints.map((point, index) => ({
-          lat: Number(point.latitude),
-          lng: Number(point.longitude),
-          name: point.placeName || point.cityName || `Stop ${index + 1}`,
-          type:
-            index === 0
-              ? "origin"
-              : index === routePoints.length - 1
-              ? "destination"
-              : "waypoint",
-        }));
-
+        const options = await response.json();
         if (!isMounted) return;
 
-        setSelectedRoute({
-          id: "user-route",
-          name: `${originLocation.placeName || "Start"} → ${destinationLocation.placeName || "Destination"}`,
-          color: "#3b82f6",
-          path: roadPath,
-          stopMarkers,
-          distanceMeters: route.distanceMeters ?? null,
-          durationMillis: route.durationMillis ?? null,
-        });
-        setRouteLoading(false);
-      } catch (error) {
-        console.error("Failed to generate passenger route:", error);
-        if (isMounted) {
+        const results = Array.isArray(options) ? options : [];
+        setDirectRoutes(results);
+        setDirectRoutesLoading(false);
+
+        if (results.length > 0) {
+          handleSelectDirectRoute(results[0]);
+        } else {
+          setSelectedDirectRoute(null);
           setSelectedRoute(null);
-          setRouteError("Could not calculate a road route for these locations.");
-          setRouteLoading(false);
+        }
+      } catch (err) {
+        console.error("Failed to query direct routes:", err);
+        if (isMounted) {
+          setDirectRoutes([]);
+          setDirectRoutesError("Failed to find direct bus routes. Please try another location.");
+          setDirectRoutesLoading(false);
         }
       }
     }
 
-    generatePassengerRoute();
+    searchDirectRoutes();
     return () => {
       isMounted = false;
     };
-  }, [activeTab, originLocation, destinationLocation, middleStops]);
+  }, [
+    activeTab,
+    pickupLocation?.latitude,
+    pickupLocation?.longitude,
+    dropoffLocation?.latitude,
+    dropoffLocation?.longitude,
+  ]);
 
   // 9. Live Selected Bus Identification & Proximity Check
   const liveSelectedBus = selectedBus
@@ -992,26 +1109,20 @@ export default function UserDashboard() {
           {activeTab === "journey" && (
             <div className="user-tab-content">
               <JourneyPlannerTab
-                originLocation={originLocation}
-                setOriginLocation={setOriginLocation}
-                destinationLocation={destinationLocation}
-                setDestinationLocation={setDestinationLocation}
-                middleStops={middleStops}
-                newMiddleLocation={newMiddleLocation}
-                setNewMiddleLocation={setNewMiddleLocation}
-                handleAddMiddleStop={handleAddMiddleStop}
-                removeMiddleStop={removeMiddleStop}
-                handleDragStart={handleDragStart}
-                handleDragEnter={handleDragEnter}
-                handleDrop={handleDrop}
+                pickupLocation={pickupLocation}
+                setPickupLocation={setPickupLocation}
+                dropoffLocation={dropoffLocation}
+                setDropoffLocation={setDropoffLocation}
                 handleUseCurrentLocation={handleUseCurrentLocation}
                 handleSwap={handleSwap}
                 handleClearJourney={handleClearJourney}
-                setSelectedRoute={setSelectedRoute}
-                setRouteError={setRouteError}
-                routeLoading={routeLoading}
-                routeError={routeError}
-                selectedRoute={selectedRoute}
+                pinPickerMode={pinPickerMode}
+                setPinPickerMode={setPinPickerMode}
+                directRoutes={directRoutes}
+                directRoutesLoading={directRoutesLoading}
+                directRoutesError={directRoutesError}
+                selectedDirectRoute={selectedDirectRoute}
+                handleSelectDirectRoute={handleSelectDirectRoute}
               />
             </div>
           )}
@@ -1025,17 +1136,30 @@ export default function UserDashboard() {
             ? [liveSelectedBus]
             : selectedBus
             ? []
+            : activeTab === "journey" && selectedDirectRoute
+            ? buses.filter(
+                (b) =>
+                  b.id === selectedDirectRoute.busId ||
+                  b.routeNumber === selectedDirectRoute.routeNumber
+              )
             : displayBuses.filter((b) => b.hasLiveLocation)
         }
         selectedRoute={debugSelectedRoute}
         h3Layers={h3Layers}
         showH3Hexagons={showH3Hexagons}
+        pickupLocation={pickupLocation}
+        dropoffLocation={dropoffLocation}
+        pinPickerMode={pinPickerMode}
+        onPickupPinned={handlePickupPinned}
+        onDropoffPinned={handleDropoffPinned}
+        directJourney={selectedDirectRoute}
+        devMode={devMode}
       />
 
-      {/* FLOATING H3 CONTROLS & MULTI-LEVEL LEGEND */}
-      {selectedRoute && h3Layers && (
+      {/* FLOATING H3 & DEV CONTROLS */}
+      {(selectedRoute || selectedDirectRoute) && (
         <div className="user-h3-floating-panel">
-          {showH3Hexagons && (
+          {selectedRoute && h3Layers && showH3Hexagons && (
             <div className="user-h3-legend-card">
               <div className="user-h3-legend-item">
                 <span className="user-h3-legend-swatch dist0" />
@@ -1052,17 +1176,137 @@ export default function UserDashboard() {
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => setShowH3Hexagons((prev) => !prev)}
-            className={`user-h3-toggle-btn ${showH3Hexagons ? "active" : ""}`}
-            title="Toggle H3 transit hexagon rings (dist 0, 1, 2)"
-          >
-            <Hexagon size={15} fill={showH3Hexagons ? "#facc15" : "none"} />
-            <span>
-              H3 Hexagons {showH3Hexagons ? "ON" : "OFF"}
+          <div className="user-floating-btns-group">
+            {selectedRoute && h3Layers && (
+              <button
+                type="button"
+                onClick={() => setShowH3Hexagons((prev) => !prev)}
+                className={`user-h3-toggle-btn ${showH3Hexagons ? "active" : ""}`}
+                title="Toggle H3 transit hexagon rings (dist 0, 1, 2)"
+              >
+                <Hexagon size={15} fill={showH3Hexagons ? "#facc15" : "none"} />
+                <span>H3 Hexagons {showH3Hexagons ? "ON" : "OFF"}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setDevMode((prev) => !prev)}
+              className={`user-dev-toggle-btn ${devMode ? "active" : ""}`}
+              title="Toggle Dev Mode Inspector (Route Projection Telemetry)"
+            >
+              <Sliders size={15} />
+              <span>Dev Inspector {devMode ? "ON" : "OFF"}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* DEV MODE INSPECTOR HUD CARD */}
+      {devMode && selectedDirectRoute && (
+        <div className="user-dev-hud-card">
+          <div className="user-dev-hud-header">
+            <div className="user-dev-hud-title">
+              <span className="user-dev-pulse-dot" />
+              <span>ROAD PROJECTION TELEMETRY</span>
+            </div>
+            <span
+              className={`user-dev-direction-badge ${selectedDirectRoute.travelDirection?.toLowerCase()}`}
+            >
+              {selectedDirectRoute.travelDirection || "FORWARD"}
             </span>
-          </button>
+          </div>
+
+          <div className="user-dev-hud-body">
+            {/* Route & Distance */}
+            <div className="user-dev-metric-row">
+              <span className="user-dev-metric-label">Corridor:</span>
+              <span className="user-dev-metric-val">
+                Route {selectedDirectRoute.routeNumber} ({selectedDirectRoute.originCity} ➔ {selectedDirectRoute.destinationCity})
+              </span>
+            </div>
+
+            <div className="user-dev-metric-row">
+              <span className="user-dev-metric-label">Road Ride Distance:</span>
+              <span className="user-dev-metric-val highlight">
+                {selectedDirectRoute.rideDistanceKm > 0 ? `${selectedDirectRoute.rideDistanceKm} km` : "N/A"}
+              </span>
+            </div>
+
+            <div className="user-dev-divider" />
+
+            {/* Boarding Point Projection */}
+            <div className="user-dev-section-title">📍 Boarding Snapping</div>
+            <div className="user-dev-metric-row">
+              <span className="user-dev-metric-label">Snapped Vertex:</span>
+              <span className="user-dev-metric-val cyan">
+                #{selectedDirectRoute.boardPolylineIndex} of {selectedDirectRoute.totalPolylinePoints}
+              </span>
+            </div>
+            <div className="user-dev-metric-row">
+              <span className="user-dev-metric-label">Road Coords:</span>
+              <span className="user-dev-metric-val mono">
+                {selectedDirectRoute.boardStopLat?.toFixed(5)}, {selectedDirectRoute.boardStopLng?.toFixed(5)}
+              </span>
+            </div>
+            <div className="user-dev-metric-row">
+              <span className="user-dev-metric-label">Walk to Road:</span>
+              <span className="user-dev-metric-val">
+                ~{selectedDirectRoute.pickupWalkMeters} m
+              </span>
+            </div>
+            <div className="user-dev-metric-row">
+              <span className="user-dev-metric-label">H3 Cell:</span>
+              <span className="user-dev-metric-val mono">
+                {selectedDirectRoute.pickupHex} (Lvl {selectedDirectRoute.pickupDistanceLevel})
+              </span>
+            </div>
+
+            <div className="user-dev-divider" />
+
+            {/* Alighting Point Projection */}
+            <div className="user-dev-section-title">🏁 Alighting Snapping</div>
+            <div className="user-dev-metric-row">
+              <span className="user-dev-metric-label">Snapped Vertex:</span>
+              <span className="user-dev-metric-val purple">
+                #{selectedDirectRoute.alightPolylineIndex} of {selectedDirectRoute.totalPolylinePoints}
+              </span>
+            </div>
+            <div className="user-dev-metric-row">
+              <span className="user-dev-metric-label">Road Coords:</span>
+              <span className="user-dev-metric-val mono">
+                {selectedDirectRoute.alightStopLat?.toFixed(5)}, {selectedDirectRoute.alightStopLng?.toFixed(5)}
+              </span>
+            </div>
+            <div className="user-dev-metric-row">
+              <span className="user-dev-metric-label">Walk to Dest:</span>
+              <span className="user-dev-metric-val">
+                ~{selectedDirectRoute.dropoffWalkMeters} m
+              </span>
+            </div>
+            <div className="user-dev-metric-row">
+              <span className="user-dev-metric-label">H3 Cell:</span>
+              <span className="user-dev-metric-val mono">
+                {selectedDirectRoute.dropoffHex} (Lvl {selectedDirectRoute.dropoffDistanceLevel})
+              </span>
+            </div>
+
+            <div className="user-dev-divider" />
+
+            {/* Traversal Summary */}
+            <div className="user-dev-metric-row">
+              <span className="user-dev-metric-label">Vertices Traversed:</span>
+              <span className="user-dev-metric-val">
+                {Math.abs(selectedDirectRoute.alightPolylineIndex - selectedDirectRoute.boardPolylineIndex)} vertices
+              </span>
+            </div>
+            <div className="user-dev-metric-row">
+              <span className="user-dev-metric-label">Live GPS Status:</span>
+              <span className="user-dev-metric-val" style={{ color: selectedDirectRoute.hasLiveBus ? "#10b981" : "#94a3b8" }}>
+                {selectedDirectRoute.hasLiveBus ? "● Active Live GPS" : "○ Static Route"}
+              </span>
+            </div>
+          </div>
         </div>
       )}
 

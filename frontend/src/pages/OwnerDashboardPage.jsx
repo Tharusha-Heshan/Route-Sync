@@ -1,22 +1,14 @@
 import React, { useState, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
-import OwnerDashboardPanel from "../components/OwnerDashboardPanel";
-import BusMap from "../components/BusMap";
-import {
-  ArrowLeft,
-  Compass,
-  Navigation,
-  Clock,
-  Route,
-  RefreshCw,
-  Play,
-} from "lucide-react";
-import { loadGoogleMaps } from "../lib/loadGoogleMaps";
+import OwnerDashboardPanel from "../components/owner/OwnerDashboardPanel";
+import BusMap from "../components/common/BusMap";
+import { ChevronRight, Route as RouteIcon } from "lucide-react";
+import AppTopbar from "../components/common/AppTopbar";
+import { COLORS } from "../lib/theme";
+import { computeRoadRoute, decodePolyline } from "../lib/routeDirections";
+import { computeH3CellsForPath } from "../lib/h3Transit";
 import "./OwnerDashboardPage.css";
 
 export default function OwnerDashboardPage() {
-  const navigate = useNavigate();
-
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   const [pathData, setPathData] = useState({
@@ -28,12 +20,13 @@ export default function OwnerDashboardPage() {
     destinationLocation: null,
     middleStops: [],
     stops: [],
+    travelDirection: "FORWARD",
+    routePolyline: null,
   });
 
   const [liveBusPosition, setLiveBusPosition] = useState(null);
-
   const [previewRoute, setPreviewRoute] = useState(null);
-
+  const [showHexagons, setShowHexagons] = useState(true);
   const [routeStats, setRouteStats] = useState({
     distance: null,
     duration: null,
@@ -42,128 +35,65 @@ export default function OwnerDashboardPage() {
 
   const [ownerLoggedIn, setOwnerLoggedIn] = useState(false);
 
-  // =========================================================
-  // OWNER REGISTERED
-  // =========================================================
-
   const handleOwnerRegistered = useCallback((info) => {
     console.log("Bus registered/loaded:", info);
   }, []);
-
-  // =========================================================
-  // RESET OWNER DATA
-  // =========================================================
 
   const handleDataReset = useCallback(() => {
     setRefreshTrigger((previous) => previous + 1);
   }, []);
 
-  // =========================================================
-  // ROUTE DATA FROM OWNER PANEL
-  // =========================================================
-
   const handlePathChange = useCallback((data) => {
     setPathData(data);
   }, []);
-
-  // =========================================================
-  // LIVE GPS LOCATION FROM OWNER PANEL
-  // =========================================================
 
   const handleLocationChange = useCallback((position) => {
     setLiveBusPosition(position);
   }, []);
 
-  // =========================================================
-  // SIMULATE / CALCULATE ROUTE
-  // =========================================================
-  //
-  // IMPORTANT:
-  // This is now the ONLY place in this page where
-  // Google Routes computeRoutes() is called.
-  //
-  // Changing route inputs does NOT call Google.
-  // The owner must explicitly click "Simulate Path".
-  // =========================================================
-
+  // Compute or restore road path for preview
   const handleSimulatePath = useCallback(async () => {
-    const { originCity, destinationCity, stops } = pathData;
-
-    // -------------------------------------------------------
-    // Validate route
-    // -------------------------------------------------------
+    const {
+      originCity,
+      destinationCity,
+      stops,
+      routePolyline,
+      travelDirection,
+    } = pathData;
 
     if (!stops || stops.length < 2) {
       setPreviewRoute(null);
-
-      setRouteStats({
-        distance: null,
-        duration: null,
-        loading: false,
-      });
-
+      setRouteStats({ distance: null, duration: null, loading: false });
       return;
     }
 
-    // -------------------------------------------------------
-    // Validate coordinates
-    // -------------------------------------------------------
-
     const stopCoords = stops
       .filter((stop) => {
-        if (!stop) {
-          return false;
-        }
-
-        const latitude = Number(stop.latitude);
-
-        const longitude = Number(stop.longitude);
-
+        if (!stop) return false;
+        const lat = Number(stop.latitude);
+        const lng = Number(stop.longitude);
         return (
-          Number.isFinite(latitude) &&
-          Number.isFinite(longitude) &&
-          !(latitude === 0 && longitude === 0)
+          Number.isFinite(lat) &&
+          Number.isFinite(lng) &&
+          !(lat === 0 && lng === 0)
         );
       })
       .map((stop) => ({
         latitude: Number(stop.latitude),
-
         longitude: Number(stop.longitude),
-
         name: stop.cityName || stop.placeName || "Unknown location",
       }));
 
     if (stopCoords.length < 2) {
       setPreviewRoute(null);
-
-      setRouteStats({
-        distance: null,
-        duration: null,
-        loading: false,
-      });
-
+      setRouteStats({ distance: null, duration: null, loading: false });
       return;
     }
 
-    // -------------------------------------------------------
-    // Show loading state
-    // -------------------------------------------------------
-
-    setRouteStats({
-      distance: null,
-      duration: null,
-      loading: true,
-    });
-
-    // -------------------------------------------------------
-    // Create map stop markers
-    // -------------------------------------------------------
-
-    const stopMarkers = stopCoords.map((stop, index) => ({
+    const fallbackMarkers = stopCoords.map((stop, index) => ({
       lat: stop.latitude,
       lng: stop.longitude,
       name: stop.name,
-
       type:
         index === 0
           ? "origin"
@@ -172,252 +102,126 @@ export default function OwnerDashboardPage() {
           : "intermediate",
     }));
 
-    try {
-      // -----------------------------------------------------
-      // Load Google Maps
-      // -----------------------------------------------------
+    // 1. FAST PATH: If routePolyline was pre-computed and stored in database, use it directly!
+    // Exact same path as stored in DB and shown to passengers. Zero latency, no Google API calls.
+    if (routePolyline) {
+      try {
+        let storedPath = null;
+        const poly = routePolyline.trim();
 
-      const googleMaps = await loadGoogleMaps();
+        if (poly.startsWith("[") && poly.endsWith("]")) {
+          storedPath = JSON.parse(poly);
+        } else {
+          storedPath = decodePolyline(poly);
+        }
 
-      // -----------------------------------------------------
-      // Load Routes library
-      // -----------------------------------------------------
+        if (Array.isArray(storedPath) && storedPath.length >= 2) {
+          const isReverse = travelDirection === "REVERSE";
+          if (isReverse) {
+            storedPath = [...storedPath].reverse();
+          }
 
-      const { Route: GoogleRoute } = await googleMaps.importLibrary("routes");
+          setPreviewRoute({
+            id: "preview-route",
+            name: `${originCity || "Origin"} → ${
+              destinationCity || "Destination"
+            }`,
+            color: COLORS.accent,
+            path: storedPath,
+            stopMarkers: fallbackMarkers,
+          });
 
-      // -----------------------------------------------------
-      // Origin
-      // -----------------------------------------------------
-
-      const origin = {
-        lat: stopCoords[0].latitude,
-
-        lng: stopCoords[0].longitude,
-      };
-
-      // -----------------------------------------------------
-      // Destination
-      // -----------------------------------------------------
-
-      const lastStop = stopCoords[stopCoords.length - 1];
-
-      const destination = {
-        lat: lastStop.latitude,
-        lng: lastStop.longitude,
-      };
-
-      // -----------------------------------------------------
-      // Middle waypoints
-      // -----------------------------------------------------
-
-      const intermediates = stopCoords.slice(1, -1).map((stop) => ({
-        location: {
-          lat: stop.latitude,
-          lng: stop.longitude,
-        },
-
-        via: true,
-      }));
-
-      // -----------------------------------------------------
-      // Google Routes request
-      // -----------------------------------------------------
-
-      const result = await GoogleRoute.computeRoutes({
-        origin,
-
-        destination,
-
-        intermediates,
-
-        travelMode: "DRIVING",
-
-        fields: ["path", "distanceMeters", "durationMillis"],
-
-        polylineQuality: "HIGH_QUALITY",
-
-        optimizeWaypointOrder: false,
-      });
-
-      // -----------------------------------------------------
-      // Validate result
-      // -----------------------------------------------------
-
-      if (!result.routes || result.routes.length === 0) {
-        throw new Error("Google Routes returned no route.");
-      }
-
-      const route = result.routes[0];
-
-      // -----------------------------------------------------
-      // Convert Google path to application format
-      // -----------------------------------------------------
-
-      const roadPath = (route.path || [])
-        .map((point) => ({
-          latitude:
-            typeof point.lat === "function" ? point.lat() : Number(point.lat),
-
-          longitude:
-            typeof point.lng === "function" ? point.lng() : Number(point.lng),
-        }))
-        .filter(
-          (point) =>
-            Number.isFinite(point.latitude) && Number.isFinite(point.longitude)
+          setRouteStats({
+            distance: null,
+            duration: null,
+            loading: false,
+          });
+          return;
+        }
+      } catch (err) {
+        console.warn(
+          "Failed to decode stored routePolyline in owner dashboard, computing via API:",
+          err
         );
-
-      if (roadPath.length < 2) {
-        throw new Error("Google Routes returned an empty road path.");
       }
+    }
 
-      // -----------------------------------------------------
-      // Distance
-      // -----------------------------------------------------
+    // 2. SLOW PATH: If no stored polyline exists (e.g. during registration), compute via Google Routes API
+    setRouteStats({ distance: null, duration: null, loading: true });
 
-      const totalMeters = Number(route.distanceMeters || 0);
-
-      const distanceKm = `${(totalMeters / 1000).toFixed(1)} km`;
-
-      // -----------------------------------------------------
-      // Duration
-      // -----------------------------------------------------
-
-      const totalSeconds = Math.round(Number(route.durationMillis || 0) / 1000);
-
-      const hours = Math.floor(totalSeconds / 3600);
-
-      const minutes = Math.round((totalSeconds % 3600) / 60);
-
-      const durationText =
-        hours > 0 ? `${hours}h ${minutes}m` : `${minutes} mins`;
-
-      // -----------------------------------------------------
-      // Save successful route
-      // -----------------------------------------------------
+    try {
+      const result = await computeRoadRoute(stopCoords);
 
       setPreviewRoute({
         id: "preview-route",
-
         name: `${originCity || "Origin"} → ${destinationCity || "Destination"}`,
-
-        color: "#3b82f6",
-
-        path: roadPath,
-
-        stopMarkers,
+        color: COLORS.accent,
+        path: result.path,
+        stopMarkers: result.stopMarkers,
       });
 
       setRouteStats({
-        distance: distanceKm,
-        duration: durationText,
+        distance: result.distanceKm,
+        duration: result.durationText,
         loading: false,
       });
     } catch (error) {
-      console.error("Google Routes calculation failed:", error);
-
-      /*
-       * Fallback:
-       *
-       * Show the selected locations connected
-       * directly.
-       *
-       * This is NOT a road route.
-       */
+      console.error(
+        "Route calculation failed, falling back to direct lines:",
+        error
+      );
 
       setPreviewRoute({
         id: "preview-route",
-
         name: `${originCity || "Origin"} → ${destinationCity || "Destination"}`,
-
-        color: "#3b82f6",
-
-        path: stopCoords.map((stop) => ({
-          latitude: stop.latitude,
-
-          longitude: stop.longitude,
+        color: COLORS.accent,
+        path: stopCoords.map((s) => ({
+          latitude: s.latitude,
+          longitude: s.longitude,
         })),
-
-        stopMarkers,
+        stopMarkers: fallbackMarkers,
       });
 
-      setRouteStats({
-        distance: null,
-        duration: null,
-        loading: false,
-      });
+      setRouteStats({ distance: null, duration: null, loading: false });
     }
   }, [pathData]);
-
-  // =========================================================
-  // OWNER BUS FOR MAP
-  // =========================================================
 
   const ownerBusForMap =
     pathData.busId && liveBusPosition
       ? [
           {
             id: pathData.busId,
-
             plateNumber: pathData.plateNumber,
-
             routeNumber: pathData.routeNumber,
-
             active: true,
-
             latitude: liveBusPosition.lat,
-
             longitude: liveBusPosition.lng,
           },
         ]
       : [];
 
+  // Compute H3 hexagons along the preview route path (or fallback to stops)
+  const h3Hexagons = React.useMemo(() => {
+    const points =
+      previewRoute?.path && previewRoute.path.length > 0
+        ? previewRoute.path
+        : pathData.stops;
+    return computeH3CellsForPath(points, 9);
+  }, [previewRoute?.path, pathData.stops]);
+
+  const stopCount = pathData.stops.length;
+
   return (
-    <div className="owner-dashboard-page">
-      {/* ===================================================
-          TOP NAVIGATION
-          =================================================== */}
+    <div className="owner-shell">
+      <AppTopbar title="Owner console" />
 
-      <div className="owner-nav-bar">
-        <div className="owner-nav-title-container">
-          <Compass
-            size={20}
-            className="owner-nav-icon"
-            style={{
-              color: "#3b82f6",
-            }}
-          />
-
-          <span className="owner-nav-title">OmniBus Tracker</span>
-
-          <span className="owner-nav-badge">Owner Portal</span>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => navigate("/")}
-          className="owner-nav-back-btn"
-        >
-          <ArrowLeft size={14} />
-          Passenger Map
-        </button>
-      </div>
-
-      {/* ===================================================
-          MAIN CONTENT
-          =================================================== */}
-
-      <div
-        className={`owner-main-content ${
-          ownerLoggedIn ? "owner-authenticated" : "owner-unauthenticated"
-        }`}
-      >
-        {/* =================================================
-            LEFT COLUMN
-            ================================================= */}
-
-        <div className="owner-left-column">
+      <div className={`owner-body ${ownerLoggedIn ? "is-authed" : "is-guest"}`}>
+        <aside className="owner-side">
           <OwnerDashboardPanel
             key={refreshTrigger}
+            onAuthStatusChange={(loggedIn) => {
+              setOwnerLoggedIn(loggedIn);
+            }}
             onRegistered={(info) => {
               setOwnerLoggedIn(true);
               handleOwnerRegistered(info);
@@ -427,9 +231,7 @@ export default function OwnerDashboardPage() {
             onLocationChange={handleLocationChange}
             onSignedOut={() => {
               setOwnerLoggedIn(false);
-
               setLiveBusPosition(null);
-
               setPathData({
                 plateNumber: "",
                 routeNumber: "",
@@ -440,159 +242,81 @@ export default function OwnerDashboardPage() {
                 middleStops: [],
                 stops: [],
               });
-
               setPreviewRoute(null);
-
-              setRouteStats({
-                distance: null,
-                duration: null,
-                loading: false,
-              });
+              setRouteStats({ distance: null, duration: null, loading: false });
             }}
           />
-        </div>
-
-        {/* =================================================
-            RIGHT COLUMN
-            ================================================= */}
+        </aside>
 
         {ownerLoggedIn && (
-          <div className="owner-right-column">
-            {/* =============================================
-                ROUTE PREVIEW HEADER
-                ============================================= */}
+          <main className="owner-map">
+            <BusMap
+              buses={ownerBusForMap}
+              selectedRoute={previewRoute}
+              h3Hexagons={h3Hexagons}
+              showH3Hexagons={showHexagons}
+            />
 
-            <div className="route-preview-header">
-              <div className="route-preview-title-container">
-                <Navigation
-                  size={18}
-                  style={{
-                    color: "#3b82f6",
-                  }}
-                />
-
-                <span className="route-preview-title">
-                  Live Route Path Preview
-                </span>
+            <div className="owner-map-toolbar ui-floating">
+              <div className="owner-map-toolbar-main">
+                <span className="ui-section-title">Route preview</span>
+                {stopCount > 0 ? (
+                  <ol className="owner-stops" aria-label="Stops in order">
+                    {pathData.stops.map((stop, idx) => (
+                      <li key={`${stop.placeId || stop.placeName || "stop"}-${idx}`}>
+                        {idx > 0 && <ChevronRight size={14} aria-hidden="true" />}
+                        <span className={`owner-stop ${idx === 0 ? "is-start" : idx === stopCount - 1 ? "is-end" : ""}`}>
+                          {stop.cityName || stop.placeName || "Unnamed stop"}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <span className="ui-section-hint">Add a start and end to see your route</span>
+                )}
               </div>
 
-              <div className="route-stats-group">
-                {/* SIMULATE BUTTON */}
+              <div className="owner-map-toolbar-side">
+                {!routeStats.loading && (routeStats.distance || routeStats.duration) && (
+                  <span className="owner-route-stats ui-num">
+                    {[routeStats.distance, routeStats.duration].filter(Boolean).join(" · ")}
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  className="owner-hex-toggle"
+                  role="switch"
+                  aria-checked={showHexagons}
+                  onClick={() => setShowHexagons((prev) => !prev)}
+                  title="Show the H3 cells passengers are matched against"
+                >
+                  <span className="ui-switch" aria-checked={showHexagons} />
+                  Coverage
+                  {h3Hexagons.length > 0 && <span className="ui-mono ui-muted">{h3Hexagons.length}</span>}
+                </button>
 
                 <button
                   type="button"
                   onClick={handleSimulatePath}
-                  disabled={
-                    routeStats.loading ||
-                    !pathData.stops ||
-                    pathData.stops.length < 2
-                  }
-                  className="route-simulate-btn"
+                  disabled={routeStats.loading || stopCount < 2}
+                  className="ui-btn ui-btn--primary ui-btn--sm"
                 >
                   {routeStats.loading ? (
                     <>
-                      <RefreshCw
-                        size={12}
-                        style={{
-                          animation: "spin 1s linear infinite",
-                        }}
-                      />
-                      Calculating...
+                      <span className="ui-spinner" />
+                      Drawing
                     </>
                   ) : (
                     <>
-                      <Play size={12} />
-                      Simulate Path
+                      <RouteIcon size={14} />
+                      Draw road path
                     </>
                   )}
                 </button>
-
-                {/* ROUTE LOADING */}
-
-                {routeStats.loading && (
-                  <span className="route-stat-badge loading">
-                    <RefreshCw
-                      size={10}
-                      style={{
-                        animation: "spin 1s linear infinite",
-                      }}
-                    />
-                    Calculating road path...
-                  </span>
-                )}
-
-                {/* DISTANCE */}
-
-                {!routeStats.loading && routeStats.distance && (
-                  <span className="route-stat-badge distance">
-                    <Route size={12} />
-
-                    {routeStats.distance}
-                  </span>
-                )}
-
-                {/* DURATION */}
-
-                {!routeStats.loading && routeStats.duration && (
-                  <span className="route-stat-badge duration">
-                    <Clock size={12} />
-
-                    {routeStats.duration}
-                  </span>
-                )}
-
-                {/* STOP COUNT */}
-
-                {pathData.stops.length >= 2 && (
-                  <span className="route-preview-badge">
-                    {pathData.stops.length} stops active
-                  </span>
-                )}
               </div>
             </div>
-
-            {/* =============================================
-                STOP BAR
-                ============================================= */}
-
-            {pathData.stops.length > 0 && (
-              <div className="route-stops-bar">
-                {pathData.stops.map((stop, idx) => (
-                  <React.Fragment
-                    key={`${stop.placeId || stop.placeName || "stop"}-${idx}`}
-                  >
-                    {idx > 0 && <span className="route-stop-arrow">→</span>}
-
-                    <span
-                      className={`route-stop-pill ${
-                        idx === 0
-                          ? "origin"
-                          : idx === pathData.stops.length - 1
-                          ? "destination"
-                          : "intermediate"
-                      }`}
-                    >
-                      {idx === 0
-                        ? "A: "
-                        : idx === pathData.stops.length - 1
-                        ? "B: "
-                        : `${idx}: `}
-
-                      {stop.cityName || stop.placeName || "Unknown location"}
-                    </span>
-                  </React.Fragment>
-                ))}
-              </div>
-            )}
-
-            {/* =============================================
-                MAP
-                ============================================= */}
-
-            <div className="owner-map-wrapper">
-              <BusMap buses={ownerBusForMap} selectedRoute={previewRoute} />
-            </div>
-          </div>
+          </main>
         )}
       </div>
     </div>

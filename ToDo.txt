@@ -1,0 +1,27 @@
+Should I move my frontend calculations to backend?*
+Plan a journey algorithm
+Owner can add next shift starting time if not sharing location (date and time)*
+Be able to Mark board location on map
+When the tracker leave the dedicated route, auto turn off*
+edit routes from owner*
+When switch related to a bus happens, remove the route*
+
+Simulate mock buses on server for testing. (Start with routes for journey planner)
+Calculation of distance and time incorrect (Sometimes)*
+
+
+
+Debug shortest path (Fix length)
+Get the closest route along paths
+Find a bus -> If my location/selected location doesn't go through or near the route of the bus show a message
+
+Challenges: Minimizing Google request quota
+Load Balancer
+
+Finding buses sped up with H3 spatial indexing system? How much
+
+Fix better transits (Sometimes first path passes second path and then initiates the transit)
+
+==============
+Cant exit from Kaduwela exit while on a expressway bus going from Moratuwa to Kadawatha
+For find a bus, add select location pin

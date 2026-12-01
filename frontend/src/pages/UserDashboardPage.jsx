@@ -1,121 +1,82 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { loadGoogleMaps } from "../lib/loadGoogleMaps";
-import BusMap from "../components/BusMap";
+import { decodePolyline } from "../lib/routeDirections";
+import BusMap from "../components/common/BusMap";
 import { useWebSocket } from "../hooks/useWebSocket";
-import NominatimPlacePicker from "../components/NominatimPlacePicker";
-import { useNavigate } from "react-router-dom";
-import {
-  Bus,
-  MapPin,
-  Navigation,
-  ArrowLeftRight,
-  X,
-  Compass,
-  LocateFixed,
-  GripVertical,
-} from "lucide-react";
+import { BusFront, Route, Wrench, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import AppTopbar from "../components/common/AppTopbar";
+import { haversineDistanceMeters, getBusProgress, compareByProgress, withTrafficEta } from "../lib/busProgress";
+
+import BusSearchTab from "../components/user/BusSearchTab";
+import LiveTrackingCard from "../components/user/LiveTrackingCard";
+import JourneyPlannerTab from "../components/user/JourneyPlannerTab";
+import { computeH3CellsForPath, computeMultiLevelH3Layers } from "../lib/h3Transit";
 import "./UserDashboardPage.css";
 
-function haversineDistanceMeters(lat1, lng1, lat2, lng2) {
-  const R = 6371000;
-
-  const toRadians = (degrees) => (degrees * Math.PI) / 180;
-
-  const dLat = toRadians(lat2 - lat1);
-  const dLng = toRadians(lng2 - lng1);
-
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRadians(lat1)) *
-      Math.cos(toRadians(lat2)) *
-      Math.sin(dLng / 2) ** 2;
-
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-
-  return R * c;
-}
-
 export default function UserDashboard() {
-  const navigate = useNavigate();
 
   const [debugRouteConnection, setDebugRouteConnection] = useState(null);
-  // Live bus updates from WebSocket
   const { buses, status } = useWebSocket();
 
-  // =========================================================
-  // GENERAL PANEL STATE
-  // =========================================================
-
+  // Panel & Tab State
   const [isRoutePanelOpen, setIsRoutePanelOpen] = useState(true);
-
   const [activeTab, setActiveTab] = useState("bus");
 
+  // Route State
   const [selectedRoute, setSelectedRoute] = useState(null);
-
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState(null);
+  const [showH3Hexagons, setShowH3Hexagons] = useState(true);
+  const [devMode, setDevMode] = useState(false);
+  const [devMenuOpen, setDevMenuOpen] = useState(false);
+  // Traffic-aware arrival for the opened bus: { key, minutes, remainingMetersAtRequest }
+  const [trafficEta, setTrafficEta] = useState(null);
+  const lastTrafficRequestRef = useRef({ key: "", at: 0 });
 
-  // =========================================================
-  // REGISTERED BUS SEARCH STATE
-  // =========================================================
+  // Compute multi-level H3 hexagons (dist0, dist1, dist2) for the currently selected route
+  const h3Layers = useMemo(() => {
+    if (!selectedRoute?.path || selectedRoute.path.length === 0) {
+      return null;
+    }
+    const baseCells = computeH3CellsForPath(selectedRoute.path, 9);
+    return computeMultiLevelH3Layers(baseCells);
+  }, [selectedRoute?.path]);
 
+  // Registered Bus Search State
   const [busOriginQuery, setBusOriginQuery] = useState("");
   const [busDestinationQuery, setBusDestinationQuery] = useState("");
-
   const [selectedBusOrigin, setSelectedBusOrigin] = useState("");
   const [selectedBusDestination, setSelectedBusDestination] = useState("");
-
   const [availableBusOrigins, setAvailableBusOrigins] = useState([]);
   const [availableBusDestinations, setAvailableBusDestinations] = useState([]);
-
-  const [showBusOriginSuggestions, setShowBusOriginSuggestions] =
-    useState(false);
-
-  const [showBusDestinationSuggestions, setShowBusDestinationSuggestions] =
-    useState(false);
-
+  const [showBusOriginSuggestions, setShowBusOriginSuggestions] = useState(false);
+  const [showBusDestinationSuggestions, setShowBusDestinationSuggestions] = useState(false);
   const [matchingBuses, setMatchingBuses] = useState([]);
-
   const [selectedBus, setSelectedBus] = useState(null);
-
-  const [passengerLocation, setPassengerLocation] = useState(null);
-  const [passengerLocationLoading, setPassengerLocationLoading] =
-    useState(false);
-  const [passengerLocationError, setPassengerLocationError] = useState(null);
-
-  const [busDistance, setBusDistance] = useState(null);
-  const [busEta, setBusEta] = useState(null);
-  const [busEtaLoading, setBusEtaLoading] = useState(false);
-  const [busEtaError, setBusEtaError] = useState(null);
-
-  const [passengerRouteDistance, setPassengerRouteDistance] = useState(null);
-  const [passengerRouteWarning, setPassengerRouteWarning] = useState(null);
-
-  const lastEtaRequestRef = useRef(0);
-
   const [busSearchLoading, setBusSearchLoading] = useState(false);
   const [busSearchError, setBusSearchError] = useState(null);
 
-  // =========================================================
-  // PASSENGER JOURNEY STATE
-  // =========================================================
+  // Passenger Location & ETA Tracking State
+  const [passengerLocation, setPassengerLocation] = useState(null);
+  const [passengerLocationLoading, setPassengerLocationLoading] = useState(false);
+  const [passengerLocationError, setPassengerLocationError] = useState(null);
+  const [passengerRouteDistance, setPassengerRouteDistance] = useState(null);
+  const [passengerRouteWarning, setPassengerRouteWarning] = useState(null);
 
-  const [originLocation, setOriginLocation] = useState(null);
-  const [destinationLocation, setDestinationLocation] = useState(null);
+  // Passenger Journey Planner (Multi-Transit & Sorting) State
+  const [pickupLocation, setPickupLocation] = useState(null);
+  const [dropoffLocation, setDropoffLocation] = useState(null);
+  const [pinPickerMode, setPinPickerMode] = useState(null); // 'pickup' | 'dropoff' | 'stop' | null
+  const [journeyPlans, setJourneyPlans] = useState([]);
+  const [journeyLoading, setJourneyLoading] = useState(false);
+  const [journeyError, setJourneyError] = useState(null);
+  const [selectedJourneyPlan, setSelectedJourneyPlan] = useState(null);
+  const [sortBy, setSortBy] = useState("RECOMMENDED");
+  const [selectedDirectRoute, setSelectedDirectRoute] = useState(null); // Backward compatibility for dev metrics
 
-  const [middleStops, setMiddleStops] = useState([]);
-  const [newMiddleLocation, setNewMiddleLocation] = useState(null);
-
-  const dragItem = useRef(null);
-  const dragOverItem = useRef(null);
-
-  /// =========================================================
-  // LOAD REGISTERED BUS LOCATION VALUES
-  // =========================================================
-
+  // 1. Load Initial Bus Origin / Destination Cities from DB
   useEffect(() => {
     let isMounted = true;
-
     async function loadBusLocations() {
       try {
         const [originsResponse, destinationsResponse] = await Promise.all([
@@ -123,9 +84,7 @@ export default function UserDashboard() {
           fetch("/api/buses/destinations"),
         ]);
 
-        if (!isMounted) {
-          return;
-        }
+        if (!isMounted) return;
 
         if (originsResponse.ok) {
           const origins = await originsResponse.json();
@@ -142,25 +101,16 @@ export default function UserDashboard() {
         console.error("Failed to load bus locations:", error);
       }
     }
-
     loadBusLocations();
-
     return () => {
       isMounted = false;
     };
   }, []);
 
-  // =========================================================
-  // FILTER BUS LOCATION SUGGESTIONS
-  // =========================================================
-
+  // 2. Filter Origin & Destination Suggestions (Only When Typing)
   const filteredBusOrigins = useMemo(() => {
     const query = busOriginQuery.trim().toLowerCase();
-
-    if (!query) {
-      return availableBusOrigins;
-    }
-
+    if (!query) return [];
     return availableBusOrigins.filter((location) =>
       location.toLowerCase().includes(query)
     );
@@ -168,41 +118,34 @@ export default function UserDashboard() {
 
   const filteredBusDestinations = useMemo(() => {
     const query = busDestinationQuery.trim().toLowerCase();
-
-    if (!query) {
-      return availableBusDestinations;
-    }
-
+    if (!query) return [];
     return availableBusDestinations.filter((location) =>
       location.toLowerCase().includes(query)
     );
   }, [availableBusDestinations, busDestinationQuery]);
 
-  // =========================================================
-  // DISPLAY BUSES
-  // =========================================================
-
+  // 3. Merge Live WebSocket State with Search Matching Buses
   const displayBuses = useMemo(() => {
     if (!selectedBusOrigin || !selectedBusDestination) {
       return [];
     }
 
-    // Merge registered bus information with its live WebSocket data
     const mergedBuses = matchingBuses.map((bus) => {
       const liveBus = buses.find((live) => live.id === bus.id);
-
       if (!liveBus) {
         return {
           ...bus,
           distanceMeters: Infinity,
           isLive: false,
+          hasLiveLocation: false,
         };
       }
 
+      const isLive = liveBus.active !== false;
       const latitude = Number(liveBus.latitude);
       const longitude = Number(liveBus.longitude);
-
       const isValidLocation =
+        isLive &&
         Number.isFinite(latitude) &&
         Number.isFinite(longitude) &&
         !(latitude === 0 && longitude === 0);
@@ -210,47 +153,17 @@ export default function UserDashboard() {
       return {
         ...bus,
         ...liveBus,
-        isLive: liveBus.active !== false,
+        routePolyline: liveBus.routePolyline || bus.routePolyline,
+        noStopRanges: bus.noStopRanges,
+        noStopPathPoints: bus.noStopPathPoints,
+        isLive,
         hasLiveLocation: isValidLocation,
       };
     });
 
-    // No passenger location yet, so keep registered bus order
-    if (!passengerLocation) {
-      return mergedBuses;
-    }
-
-    const passengerLat = Number(passengerLocation.latitude);
-    const passengerLng = Number(passengerLocation.longitude);
-
-    if (!Number.isFinite(passengerLat) || !Number.isFinite(passengerLng)) {
-      return mergedBuses;
-    }
-
-    // Calculate distance from passenger to each live bus
     return mergedBuses
-      .map((bus) => {
-        const busLat = Number(bus.latitude);
-        const busLng = Number(bus.longitude);
-
-        const hasValidLocation =
-          Number.isFinite(busLat) &&
-          Number.isFinite(busLng) &&
-          !(busLat === 0 && busLng === 0);
-
-        const distanceMeters = hasValidLocation
-          ? haversineDistanceMeters(passengerLat, passengerLng, busLat, busLng)
-          : Infinity;
-
-        return {
-          ...bus,
-          distanceMeters,
-          hasLiveLocation: hasValidLocation,
-        };
-      })
-      .sort((busA, busB) => {
-        return busA.distanceMeters - busB.distanceMeters;
-      });
+      .map((bus) => ({ ...bus, progress: getBusProgress(bus, passengerLocation) }))
+      .sort(compareByProgress);
   }, [
     matchingBuses,
     buses,
@@ -259,31 +172,27 @@ export default function UserDashboard() {
     passengerLocation,
   ]);
 
-  // =========================================================
-  // AUTO-DESELECT IF SELECTED BUS GOES OFFLINE / STOPS SHARING
-  // =========================================================
+  // 4. Auto-Deselect If Selected Bus Goes Offline AND Has No Scheduled Departure
   useEffect(() => {
-    if (!selectedBus || status !== "CONNECTED") return;
+    if (!selectedBus) return;
 
-    // Check if the selected bus is still live in the WebSocket stream
+    // If the bus is scheduled, it remains selectable even without live GPS
+    const isScheduled = Boolean(selectedBus.nextDepartureTime);
+    if (isScheduled) return;
+
+    if (status !== "CONNECTED") return;
+
     const isStillActive = buses.some(
       (b) => b.id === selectedBus.id && b.active !== false
     );
 
     if (!isStillActive) {
-      // The bus stopped sharing GPS or went offline
       setSelectedBus(null);
       setSelectedRoute(null);
-      setPassengerLocation(null);
-      setPassengerLocationError(null);
-      setBusDistance(null);
-      setBusEta(null);
-      setBusEtaLoading(false);
-      setBusEtaError(null);
     }
   }, [buses, selectedBus, status]);
 
-  // Close suggestions when clicking outside
+  // 5. Dismiss Suggestions When Clicking Outside
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (!e.target.closest(".user-city-dropdown-wrapper")) {
@@ -295,10 +204,7 @@ export default function UserDashboard() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // =========================================================
-  // SEARCH REGISTERED BUSES
-  // =========================================================
-
+  // 6. Search Registered Buses for Selected Origin & Destination
   useEffect(() => {
     let isMounted = true;
 
@@ -328,55 +234,59 @@ export default function UserDashboard() {
         }
 
         const data = await response.json();
-
-        if (!isMounted) {
-          return;
-        }
+        if (!isMounted) return;
 
         const busesForRoute = Array.isArray(data) ? data : [];
-
         setMatchingBuses(busesForRoute);
 
         if (busesForRoute.length === 0) {
-          setBusSearchError("No registered buses were found for this route.");
+          setBusSearchError(null);
         }
       } catch (error) {
         console.error("Failed to search registered buses:", error);
-
         if (isMounted) {
           setMatchingBuses([]);
           setSelectedBus(null);
           setSelectedRoute(null);
-
-          setBusSearchError("Could not search registered buses.");
+          setBusSearchError("Could not load buses. Check your connection and try again");
         }
       } finally {
-        if (isMounted) {
-          setBusSearchLoading(false);
-        }
+        if (isMounted) setBusSearchLoading(false);
       }
     }
 
     searchRegisteredBuses();
 
+    // Periodically re-poll search results every 5s so schedule and status updates reflect live
+    const pollInterval = setInterval(() => {
+      if (isMounted && selectedBusOrigin && selectedBusDestination) {
+        fetch(
+          `/api/buses/search?origin=${encodeURIComponent(
+            selectedBusOrigin
+          )}&destination=${encodeURIComponent(selectedBusDestination)}`
+        )
+          .then((res) => (res.ok ? res.json() : []))
+          .then((data) => {
+            if (isMounted && Array.isArray(data)) {
+              setMatchingBuses(data);
+            }
+          })
+          .catch((err) => console.error("Poll matching buses error:", err));
+      }
+    }, 5000);
+
     return () => {
       isMounted = false;
+      clearInterval(pollInterval);
     };
   }, [selectedBusOrigin, selectedBusDestination]);
 
-  // =========================================================
-  // SELECT BUS ORIGIN
-  // =========================================================
-
+  // City Selection Handlers
   const handleSelectBusOrigin = (location) => {
     setSelectedBusOrigin(location);
     setBusOriginQuery(location);
     setShowBusOriginSuggestions(false);
   };
-
-  // =========================================================
-  // SELECT BUS DESTINATION
-  // =========================================================
 
   const handleSelectBusDestination = (location) => {
     setSelectedBusDestination(location);
@@ -386,56 +296,52 @@ export default function UserDashboard() {
 
   const handleSelectBus = (bus) => {
     setSelectedBus(bus);
-
     setSelectedRoute(null);
     setRouteError(null);
-
-    // Reset passenger-specific information when
-    // switching to another bus.
-    setPassengerLocation(null);
-    setPassengerLocationError(null);
   };
 
+  const handleClearBusSearch = () => {
+    setBusOriginQuery("");
+    setBusDestinationQuery("");
+    setSelectedBusOrigin("");
+    setSelectedBusDestination("");
+    setMatchingBuses([]);
+    setSelectedBus(null);
+    setPassengerLocation(null);
+    setPassengerLocationError(null);
+    setSelectedRoute(null);
+    setBusSearchError(null);
+    setRouteError(null);
+    setShowBusOriginSuggestions(false);
+    setShowBusDestinationSuggestions(false);
+  };
+
+  // Passenger Current Location Handlers
   const handleUsePassengerCurrentLocation = () => {
     if (!navigator.geolocation) {
-      setPassengerLocationError(
-        "Geolocation is not supported by this browser."
-      );
+      setPassengerLocationError("This browser cannot share your location. Search for a place instead");
       return;
     }
-
     setPassengerLocationLoading(true);
     setPassengerLocationError(null);
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const latitude = position.coords.latitude;
-        const longitude = position.coords.longitude;
-
         setPassengerLocation({
           placeId: "",
           placeName: "Current location",
           cityName: "",
-          latitude,
-          longitude,
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
         });
-
         setPassengerLocationLoading(false);
       },
       (error) => {
         console.error("Failed to get passenger location:", error);
-
         setPassengerLocationLoading(false);
-
-        setPassengerLocationError(
-          "Could not get your current location. Check browser permissions."
-        );
+        setPassengerLocationError("Location access was blocked. Allow it in your browser or search for a place");
       },
-      {
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 30000,
-      }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
     );
   };
 
@@ -444,92 +350,215 @@ export default function UserDashboard() {
     setPassengerLocationError(null);
   };
 
-  // =========================================================
-  // GENERATE SELECTED BUS ROUTE
-  // =========================================================
+  // Reverse geocode helper for map pins & location lookups
+  const reverseGeocodePin = async (lat, lng) => {
+    try {
+      const resp = await fetch(`/api/locations/reverse?lat=${lat}&lng=${lng}`);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.placeName) {
+          return data;
+        }
+      }
+    } catch (err) {
+      console.warn("Backend reverse geocode failed, trying OSM fallback:", err);
+    }
 
-  useEffect(() => {
-    let isMounted = true;
+    try {
+      const resp = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=jsonv2&addressdetails=1`
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        let name = data.display_name || `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+        if (name.includes(",")) {
+          const parts = name.split(",");
+          name = parts.slice(0, 2).map((p) => p.trim()).join(", ");
+        }
+        return {
+          placeId: `pin-${Date.now()}`,
+          placeName: name,
+          cityName: data.address?.city || data.address?.town || data.address?.suburb || "",
+          latitude: lat,
+          longitude: lng,
+        };
+      }
+    } catch (osmErr) {
+      console.warn("OSM reverse geocode failed:", osmErr);
+    }
 
-    if (!selectedBus) {
+    return {
+      placeId: `pin-${Date.now()}`,
+      placeName: `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+      cityName: "",
+      latitude: lat,
+      longitude: lng,
+    };
+  };
+
+  const handlePickupPinned = async ({ lat, lng }) => {
+    // 1. Immediately drop the pin on map with 0ms latency
+    setPickupLocation({
+      placeId: `pin-${Date.now()}`,
+      placeName: "Locating address...",
+      cityName: "",
+      latitude: lat,
+      longitude: lng,
+    });
+    setPinPickerMode(null);
+
+    // 2. Fetch human-readable name in background
+    const loc = await reverseGeocodePin(lat, lng);
+    setPickupLocation(loc);
+  };
+
+  // Find a bus: on phones the planner sheet covers the map, so tuck it away while pinning
+  const isNarrowScreen = () => window.matchMedia("(max-width: 768px)").matches;
+  const setStopPinMode = (mode) => {
+    setPinPickerMode(mode);
+    if (isNarrowScreen()) setIsRoutePanelOpen(!mode);
+  };
+
+  // Find a bus: the passenger pins (or drags) their stop on the map
+  const handleStopPinned = async ({ lat, lng }) => {
+    setPassengerLocation({
+      placeId: `pin-${Date.now()}`,
+      placeName: "Finding the address",
+      cityName: "",
+      latitude: lat,
+      longitude: lng,
+    });
+    setPassengerLocationError(null);
+    setPinPickerMode(null);
+    if (isNarrowScreen()) setIsRoutePanelOpen(true);
+
+    const loc = await reverseGeocodePin(lat, lng);
+    setPassengerLocation(loc);
+  };
+
+  const handleDropoffPinned = async ({ lat, lng }) => {
+    // 1. Immediately drop the pin on map with 0ms latency
+    setDropoffLocation({
+      placeId: `pin-${Date.now()}`,
+      placeName: "Locating address...",
+      cityName: "",
+      latitude: lat,
+      longitude: lng,
+    });
+    setPinPickerMode(null);
+
+    // 2. Fetch human-readable name in background
+    const loc = await reverseGeocodePin(lat, lng);
+    setDropoffLocation(loc);
+  };
+
+  const handleUseCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      setJourneyError("Geolocation is not supported by this browser.");
       return;
     }
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+        const loc = await reverseGeocodePin(lat, lng);
+        setPickupLocation({
+          ...loc,
+          placeName: loc.placeName || "My Current Location",
+        });
+        setPinPickerMode(null);
+      },
+      (error) => {
+        console.error("Failed to get current location:", error);
+        setJourneyError("Could not get your current location. Check browser location permissions.");
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+    );
+  };
+
+  const handleSwap = () => {
+    const oldPickup = pickupLocation;
+    setPickupLocation(dropoffLocation);
+    setDropoffLocation(oldPickup);
+    setPinPickerMode(null);
+  };
+
+  const handleClearJourney = () => {
+    setPickupLocation(null);
+    setDropoffLocation(null);
+    setPinPickerMode(null);
+    setJourneyPlans([]);
+    setSelectedJourneyPlan(null);
+    setSelectedDirectRoute(null);
+    setSelectedRoute(null);
+    setJourneyError(null);
+  };
+
+  const handleTabChange = (tab) => {
+    setActiveTab(tab);
+    setPinPickerMode(null);
+    if (tab === "bus") {
+      setSelectedJourneyPlan(null);
+      setSelectedDirectRoute(null);
+      setSelectedRoute(null);
+    } else if (tab === "journey") {
+      setSelectedBus(null);
+      if (selectedJourneyPlan) {
+        handleSelectJourneyPlan(selectedJourneyPlan);
+      } else if (journeyPlans.length > 0) {
+        handleSelectJourneyPlan(journeyPlans[0]);
+      } else {
+        setSelectedRoute(null);
+      }
+    }
+  };
+
+  // 7. Generate Route Polyline for Selected Registered Bus
+  useEffect(() => {
+    let isMounted = true;
+    if (!selectedBus) return;
 
     async function generateSelectedBusRoute() {
       try {
         setRouteLoading(true);
         setRouteError(null);
 
-        const origin = selectedBus.originLocation;
-        const destination = selectedBus.destinationLocation;
+        const isLiveBus = selectedBus.active !== false && selectedBus.isLive !== false;
+        const activeDirection = isLiveBus
+          ? (selectedBus.travelDirection || "FORWARD")
+          : (selectedBus.nextTripDirection || selectedBus.travelDirection || "FORWARD");
+        const isReverse = activeDirection === "REVERSE";
 
-        if (!origin || !destination) {
+        const rawOrigin = isReverse ? selectedBus.destinationLocation : selectedBus.originLocation;
+        const rawDestination = isReverse ? selectedBus.originLocation : selectedBus.destinationLocation;
+
+        if (!rawOrigin || !rawDestination) {
           throw new Error("Selected bus does not contain a complete route.");
         }
 
-        const waypoints = [...(selectedBus.waypoints || [])]
+        let waypoints = [...(selectedBus.waypoints || [])]
           .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0))
-          .map((waypoint) => waypoint.location)
+          .map((wp) => wp.location)
           .filter(Boolean);
 
-        const routePoints = [origin, ...waypoints, destination];
-
-        const googleMaps = await loadGoogleMaps();
-
-        if (!isMounted) {
-          return;
+        if (isReverse) {
+          waypoints = waypoints.reverse();
         }
 
-        const { Route: GoogleRoute } = await googleMaps.importLibrary("routes");
+        const routePoints = [rawOrigin, ...waypoints, rawDestination];
 
-        const intermediates = routePoints.slice(1, -1).map((point) => ({
-          location: {
-            lat: Number(point.latitude),
-            lng: Number(point.longitude),
-          },
-          via: true,
-        }));
+        const originLabel = isReverse
+          ? (selectedBus.destinationCity || rawOrigin.cityName || rawOrigin.placeName || "Origin")
+          : (selectedBus.originCity || rawOrigin.cityName || rawOrigin.placeName || "Origin");
 
-        const result = await GoogleRoute.computeRoutes({
-          origin: {
-            lat: Number(origin.latitude),
-            lng: Number(origin.longitude),
-          },
-
-          destination: {
-            lat: Number(destination.latitude),
-            lng: Number(destination.longitude),
-          },
-
-          intermediates,
-
-          travelMode: "DRIVING",
-
-          fields: ["path", "distanceMeters", "durationMillis"],
-
-          polylineQuality: "HIGH_QUALITY",
-
-          optimizeWaypointOrder: false,
-        });
-
-        if (!result.routes || result.routes.length === 0) {
-          throw new Error("Google returned no route.");
-        }
-
-        const route = result.routes[0];
-
-        const roadPath = (route.path || []).map((point) => ({
-          latitude: typeof point.lat === "function" ? point.lat() : point.lat,
-
-          longitude: typeof point.lng === "function" ? point.lng() : point.lng,
-        }));
+        const destLabel = isReverse
+          ? (selectedBus.originCity || rawDestination.cityName || rawDestination.placeName || "Destination")
+          : (selectedBus.destinationCity || rawDestination.cityName || rawDestination.placeName || "Destination");
 
         const stopMarkers = routePoints.map((point, index) => ({
           lat: Number(point.latitude),
           lng: Number(point.longitude),
-
           name: point.placeName || point.cityName || `Stop ${index + 1}`,
-
           type:
             index === 0
               ? "origin"
@@ -538,389 +567,356 @@ export default function UserDashboard() {
               : "waypoint",
         }));
 
-        if (!isMounted) {
-          return;
+        // OPTIMIZATION: If routePolyline was pre-computed on bus registration, use it directly!
+        // Decodes compact Google Encoded Polyline (~3KB) or parses legacy JSON array.
+        // 0ms latency, zero extra Google API calls, identical route path geometry.
+        if (selectedBus.routePolyline) {
+          try {
+            let storedPath = null;
+            const poly = selectedBus.routePolyline.trim();
+
+            if (poly.startsWith("[") && poly.endsWith("]")) {
+              // Legacy JSON array fallback
+              storedPath = JSON.parse(poly);
+            } else {
+              // Google Encoded Polyline string
+              storedPath = decodePolyline(poly);
+            }
+
+            if (Array.isArray(storedPath) && storedPath.length >= 2) {
+              if (isReverse) {
+                storedPath = [...storedPath].reverse();
+              }
+              if (!isMounted) return;
+              setSelectedRoute({
+                id: selectedBus.id,
+                name: `${originLabel} → ${destLabel}`,
+                color: "#FF9F1C",
+                path: storedPath,
+                stopMarkers,
+                distanceMeters: null,
+                durationMillis: null,
+              });
+              setRouteLoading(false);
+              return;
+            }
+          } catch (polyErr) {
+            console.warn("Failed to decode stored routePolyline, falling back to Google Routes API:", polyErr);
+          }
         }
+
+        // Fallback: Compute via Google Routes API if no pre-computed polyline exists
+        const googleMaps = await loadGoogleMaps();
+        if (!isMounted) return;
+
+        const { Route: GoogleRoute } = await googleMaps.importLibrary("routes");
+        const intermediates = routePoints.slice(1, -1).map((point) => ({
+          location: { lat: Number(point.latitude), lng: Number(point.longitude) },
+          via: true,
+        }));
+
+        const result = await GoogleRoute.computeRoutes({
+          origin: { lat: Number(rawOrigin.latitude), lng: Number(rawOrigin.longitude) },
+          destination: { lat: Number(rawDestination.latitude), lng: Number(rawDestination.longitude) },
+          intermediates,
+          travelMode: "DRIVING",
+          fields: ["path", "distanceMeters", "durationMillis"],
+          polylineQuality: "HIGH_QUALITY",
+          optimizeWaypointOrder: false,
+        });
+
+        if (!result.routes || result.routes.length === 0) {
+          throw new Error("Google returned no route.");
+        }
+
+        const route = result.routes[0];
+        const roadPath = (route.path || []).map((point) => ({
+          latitude: typeof point.lat === "function" ? point.lat() : point.lat,
+          longitude: typeof point.lng === "function" ? point.lng() : point.lng,
+        }));
+
+        if (!isMounted) return;
 
         setSelectedRoute({
           id: selectedBus.id,
-
-          name: `${
-            selectedBus.originCity ||
-            origin.cityName ||
-            origin.placeName ||
-            "Origin"
-          } → ${
-            selectedBus.destinationCity ||
-            destination.cityName ||
-            destination.placeName ||
-            "Destination"
-          }`,
-
-          color: "#3b82f6",
-
+          name: `${originLabel} → ${destLabel}`,
+          color: "#FF9F1C",
           path: roadPath,
-
           stopMarkers,
-
           distanceMeters: route.distanceMeters ?? null,
-
           durationMillis: route.durationMillis ?? null,
         });
-
         setRouteLoading(false);
       } catch (error) {
         console.error("Failed to generate selected bus route:", error);
-
         if (isMounted) {
           setSelectedRoute(null);
-
           setRouteError("Could not display the selected bus route.");
-
           setRouteLoading(false);
         }
       }
     }
 
     generateSelectedBusRoute();
-
     return () => {
       isMounted = false;
     };
   }, [selectedBus]);
 
-  // =========================================================
-  // CLEAR BUS SEARCH
-  // =========================================================
-
-  const handleClearBusSearch = () => {
-    setBusOriginQuery("");
-    setBusDestinationQuery("");
-
-    setSelectedBusOrigin("");
-    setSelectedBusDestination("");
-
-    setMatchingBuses([]);
-    setSelectedBus(null);
-
-    setPassengerLocation(null);
-    setPassengerLocationError(null);
-
-    setSelectedRoute(null);
-    setBusSearchError(null);
-    setRouteError(null);
-
-    setShowBusOriginSuggestions(false);
-    setShowBusDestinationSuggestions(false);
-  };
-
-  // =========================================================
-  // CURRENT LOCATION
-  // =========================================================
-
-  const handleUseCurrentLocation = () => {
-    if (!navigator.geolocation) {
-      setRouteError("Geolocation is not supported by this browser.");
+  // Multi-Transit Journey Plan Selection & Map Setup
+  const handleSelectJourneyPlan = (plan) => {
+    setSelectedJourneyPlan(plan);
+    if (!plan) {
+      setSelectedRoute(null);
+      setSelectedDirectRoute(null);
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const latitude = position.coords.latitude;
+    try {
+      const segments = [];
+      const stopMarkers = [];
+      const allPointsForH3 = [];
 
-        const longitude = position.coords.longitude;
+      let firstBoardLat = null;
+      let firstBoardLng = null;
 
-        const location = {
-          placeId: "",
-          placeName: "Current location",
-          cityName: "",
-          latitude,
-          longitude,
-        };
+      (plan.legs || []).forEach((leg, idx) => {
+        if (leg.legType === "TRANSIT") {
+          let path = [];
+          if (leg.polyline) {
+            const poly = leg.polyline.trim();
+            if (poly.startsWith("[") && poly.endsWith("]")) {
+              path = JSON.parse(poly);
+            } else {
+              path = decodePolyline(poly);
+            }
+          }
 
-        setOriginLocation(location);
-        setRouteError(null);
-      },
+          if (path.length > 0) {
+            segments.push({
+              type: "TRANSIT",
+              path,
+              color: leg.color || "#FF9F1C",
+              routeNumber: leg.routeNumber,
+            });
+            allPointsForH3.push(...path);
+          }
 
-      (error) => {
-        console.error("Failed to get current location:", error);
+          if (firstBoardLat === null) {
+            firstBoardLat = leg.fromLat;
+            firstBoardLng = leg.fromLng;
+          }
 
-        setRouteError(
-          "Could not get your current location. Check location permission."
-        );
-      },
+          // Boarding stop marker for this transit leg
+          const isInitialBoard = stopMarkers.length === 0;
+          const fromLat = Number(leg.fromLat);
+          const fromLng = Number(leg.fromLng);
+          if (Number.isFinite(fromLat) && Number.isFinite(fromLng) && (fromLat !== 0 || fromLng !== 0)) {
+            stopMarkers.push({
+              lat: fromLat,
+              lng: fromLng,
+              name: `${isInitialBoard ? "Board" : "Change to"} ${leg.routeNumber} at ${leg.fromName || "the stop"}`,
+              type: isInitialBoard ? "origin" : "transfer",
+              details: `Towards ${leg.toName}`,
+            });
+          }
 
-      {
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 30000,
+          // Check if this is the final transit leg
+          const isLastTransit = !plan.legs.slice(idx + 1).some((l) => l.legType === "TRANSIT");
+          if (isLastTransit) {
+            const toLat = Number(leg.toLat);
+            const toLng = Number(leg.toLng);
+            if (Number.isFinite(toLat) && Number.isFinite(toLng) && (toLat !== 0 || toLng !== 0)) {
+              stopMarkers.push({
+                lat: toLat,
+                lng: toLng,
+                name: `Get off ${leg.routeNumber} at ${leg.toName || "the stop"}`,
+                type: "destination",
+                details: `Last bus stop of the trip`,
+              });
+            }
+          }
+        } else if (leg.legType === "WALK" && idx > 0 && idx < plan.legs.length - 1) {
+          // Transfer walking connection between buses
+          const wFromLat = Number(leg.fromLat);
+          const wFromLng = Number(leg.fromLng);
+          const wToLat = Number(leg.toLat);
+          const wToLng = Number(leg.toLng);
+
+          if (
+            Number.isFinite(wFromLat) && Number.isFinite(wFromLng) && (wFromLat !== 0 || wFromLng !== 0) &&
+            Number.isFinite(wToLat) && Number.isFinite(wToLng) && (wToLat !== 0 || wToLng !== 0)
+          ) {
+            const transferPath = [
+              { lat: wFromLat, lng: wFromLng },
+              { lat: wToLat, lng: wToLng },
+            ];
+            segments.push({
+              type: "WALK",
+              path: transferPath,
+              isTransferWalk: true,
+              color: "#f59e0b",
+            });
+            allPointsForH3.push(...transferPath);
+
+            stopMarkers.push({
+              lat: wFromLat,
+              lng: wFromLng,
+              name: `Transfer: ${leg.fromName || "Interchange"}`,
+              type: "transfer",
+              details: `Walk ~${leg.distanceMeters}m to board next bus`,
+            });
+          }
+        }
+      });
+
+      // Construct backward-compatible direct route object for dev metrics panel if 0-transfer
+      if (plan.transfers === 0 && plan.legs && plan.legs.length >= 2) {
+        const tLeg = plan.legs.find((l) => l.legType === "TRANSIT");
+        if (tLeg) {
+          setSelectedDirectRoute({
+            busId: tLeg.busId,
+            routeNumber: tLeg.routeNumber,
+            plateNumber: tLeg.plateNumber,
+            originCity: plan.title,
+            destinationCity: tLeg.toName,
+            boardStopName: tLeg.fromName,
+            boardStopLat: tLeg.fromLat,
+            boardStopLng: tLeg.fromLng,
+            pickupWalkMeters: plan.legs[0]?.distanceMeters || 0,
+            pickupDistanceLevel: 0,
+            pickupHex: "Direct",
+            alightStopName: tLeg.toName,
+            alightStopLat: tLeg.toLat,
+            alightStopLng: tLeg.toLng,
+            dropoffWalkMeters: plan.legs[plan.legs.length - 1]?.distanceMeters || 0,
+            dropoffDistanceLevel: 0,
+            dropoffHex: "Direct",
+            totalWalkMeters: plan.totalWalkMeters,
+            hasLiveBus: tLeg.hasLiveBus,
+            boardPolylineIndex: tLeg.startPolylineIndex,
+            alightPolylineIndex: tLeg.endPolylineIndex,
+            totalPolylinePoints: 0,
+          });
+        }
+      } else {
+        setSelectedDirectRoute(null);
       }
-    );
-  };
 
-  // =========================================================
-  // WAYPOINT MANAGEMENT
-  // =========================================================
-
-  const handleAddMiddleStop = () => {
-    if (!newMiddleLocation) {
-      return;
+      setSelectedRoute({
+        id: plan.id,
+        name: plan.title,
+        color: plan.primaryColor || "#FF9F1C",
+        path: allPointsForH3,
+        segments,
+        stopMarkers,
+        distanceMeters: null,
+        durationMillis: null,
+      });
+    } catch (err) {
+      console.error("Failed to assemble journey route on map:", err);
     }
-
-    setMiddleStops((prev) => [
-      ...prev,
-      {
-        location: newMiddleLocation,
-      },
-    ]);
-
-    setNewMiddleLocation(null);
   };
 
-  const removeMiddleStop = (index) => {
-    setMiddleStops((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const handleDragStart = (index) => {
-    dragItem.current = index;
-  };
-
-  const handleDragEnter = (index) => {
-    dragOverItem.current = index;
-  };
-
-  const handleDrop = () => {
-    if (dragItem.current === null || dragOverItem.current === null) {
-      return;
-    }
-
-    const updated = [...middleStops];
-
-    const draggedItem = updated[dragItem.current];
-
-    updated.splice(dragItem.current, 1);
-
-    updated.splice(dragOverItem.current, 0, draggedItem);
-
-    setMiddleStops(updated);
-
-    dragItem.current = null;
-    dragOverItem.current = null;
-  };
-
-  // =========================================================
-  // SWAP PASSENGER JOURNEY
-  // =========================================================
-
-  const handleSwap = () => {
-    const oldOrigin = originLocation;
-
-    const oldDestination = destinationLocation;
-
-    setOriginLocation(oldDestination);
-
-    setDestinationLocation(oldOrigin);
-
-    setSelectedRoute(null);
-    setRouteError(null);
-  };
-
-  // =========================================================
-  // CLEAR PASSENGER JOURNEY
-  // =========================================================
-
-  const handleClearJourney = () => {
-    setOriginLocation(null);
-    setDestinationLocation(null);
-
-    setMiddleStops([]);
-    setNewMiddleLocation(null);
-
-    setSelectedRoute(null);
-    setRouteError(null);
-  };
-
-  // =========================================================
-  // SWITCH TABS
-  // =========================================================
-
-  const handleTabChange = (tab) => {
-    setActiveTab(tab);
-
-    setSelectedRoute(null);
-    setRouteError(null);
-
-    /*
-     * Keep the entered values in each tab,
-     * but prevent the old route from remaining
-     * on the map while using another feature.
-     */
-  };
-
-  // =========================================================
-  // PASSENGER JOURNEY ROUTE
-  // =========================================================
-
+  // 8. Query Multi-Transit Journey Plans whenever Pickup, Dropoff, or Sort Option changes
   useEffect(() => {
     let isMounted = true;
+    if (activeTab !== "journey") return;
 
-    // Only run this effect inside the journey tab.
-    if (activeTab !== "journey") {
-      return;
-    }
-
-    /*
-     * A registered bus route must not override
-     * the custom passenger route.
-     */
-    if (selectedBus) {
-      setSelectedBus(null);
-    }
-
-    if (!originLocation || !destinationLocation) {
+    if (!pickupLocation || !dropoffLocation) {
+      setJourneyPlans([]);
+      setJourneyLoading(false);
+      setJourneyError(null);
+      setSelectedJourneyPlan(null);
+      setSelectedDirectRoute(null);
       setSelectedRoute(null);
-      setRouteLoading(false);
       return;
     }
 
-    async function generatePassengerRoute() {
+    const pLat = Number(pickupLocation.latitude);
+    const pLng = Number(pickupLocation.longitude);
+    const dLat = Number(dropoffLocation.latitude);
+    const dLng = Number(dropoffLocation.longitude);
+
+    if (
+      !Number.isFinite(pLat) ||
+      !Number.isFinite(pLng) ||
+      !Number.isFinite(dLat) ||
+      !Number.isFinite(dLng)
+    ) {
+      return;
+    }
+
+    async function searchJourneyPlans() {
       try {
-        setRouteLoading(true);
-        setRouteError(null);
+        setJourneyLoading(true);
+        setJourneyError(null);
 
-        const googleMaps = await loadGoogleMaps();
+        const url = `/api/journey/plan?originLat=${pLat}&originLng=${pLng}&destLat=${dLat}&destLng=${dLng}&sortBy=${sortBy}`;
+        const response = await fetch(url);
+        if (!isMounted) return;
 
-        if (!isMounted) {
-          return;
+        if (!response.ok) {
+          throw new Error(`Journey service returned ${response.status}`);
         }
 
-        const { Route: GoogleRoute } = await googleMaps.importLibrary("routes");
+        const options = await response.json();
+        if (!isMounted) return;
 
-        const waypoints = [...middleStops]
-          .map((stop) => stop.location || stop)
-          .filter(Boolean);
+        const results = Array.isArray(options) ? options : [];
+        setJourneyPlans(results);
+        setJourneyLoading(false);
 
-        const routePoints = [originLocation, ...waypoints, destinationLocation];
-
-        const intermediates = routePoints.slice(1, -1).map((point) => ({
-          location: {
-            lat: Number(point.latitude),
-            lng: Number(point.longitude),
-          },
-
-          via: true,
-        }));
-
-        const result = await GoogleRoute.computeRoutes({
-          origin: {
-            lat: Number(originLocation.latitude),
-
-            lng: Number(originLocation.longitude),
-          },
-
-          destination: {
-            lat: Number(destinationLocation.latitude),
-
-            lng: Number(destinationLocation.longitude),
-          },
-
-          intermediates,
-
-          travelMode: "DRIVING",
-
-          fields: ["path", "distanceMeters", "durationMillis"],
-
-          polylineQuality: "HIGH_QUALITY",
-
-          optimizeWaypointOrder: false,
-        });
-
-        if (!result.routes || result.routes.length === 0) {
-          throw new Error("Google returned no route.");
-        }
-
-        const route = result.routes[0];
-
-        const roadPath = (route.path || []).map((point) => ({
-          latitude: typeof point.lat === "function" ? point.lat() : point.lat,
-
-          longitude: typeof point.lng === "function" ? point.lng() : point.lng,
-        }));
-
-        const stopMarkers = routePoints.map((point, index) => ({
-          lat: Number(point.latitude),
-
-          lng: Number(point.longitude),
-
-          name: point.placeName || point.cityName || `Stop ${index + 1}`,
-
-          type:
-            index === 0
-              ? "origin"
-              : index === routePoints.length - 1
-              ? "destination"
-              : "waypoint",
-        }));
-
-        if (!isMounted) {
-          return;
-        }
-
-        setSelectedRoute({
-          id: "user-route",
-
-          name: `${originLocation.placeName || "Start"} → ${
-            destinationLocation.placeName || "Destination"
-          }`,
-
-          color: "#3b82f6",
-
-          path: roadPath,
-
-          stopMarkers,
-
-          distanceMeters: route.distanceMeters ?? null,
-
-          durationMillis: route.durationMillis ?? null,
-        });
-
-        setRouteLoading(false);
-      } catch (error) {
-        console.error("Failed to generate passenger route:", error);
-
-        if (isMounted) {
+        if (results.length > 0) {
+          handleSelectJourneyPlan(results[0]);
+        } else {
+          setSelectedJourneyPlan(null);
+          setSelectedDirectRoute(null);
           setSelectedRoute(null);
-
-          setRouteError(
-            "Could not calculate a road route for these locations."
-          );
-
-          setRouteLoading(false);
+        }
+      } catch (err) {
+        console.error("Failed to query journey plans:", err);
+        if (isMounted) {
+          setJourneyPlans([]);
+          setJourneyError("Could not plan this trip. Try another start or end point");
+          setJourneyLoading(false);
         }
       }
     }
 
-    generatePassengerRoute();
-
+    searchJourneyPlans();
     return () => {
       isMounted = false;
     };
-  }, [activeTab, originLocation, destinationLocation, middleStops]);
+  }, [
+    activeTab,
+    pickupLocation?.latitude,
+    pickupLocation?.longitude,
+    dropoffLocation?.latitude,
+    dropoffLocation?.longitude,
+    sortBy,
+  ]);
 
-  // =========================================================
-  // RENDER
-  // =========================================================
+  // 9. Live Selected Bus Identification & Proximity Check
   const liveSelectedBus = selectedBus
-    ? buses.find((bus) => bus.id === selectedBus.id)
+    ? buses.find(
+        (bus) =>
+          bus.id === selectedBus.id &&
+          bus.active !== false &&
+          Number.isFinite(Number(bus.latitude)) &&
+          Number.isFinite(Number(bus.longitude)) &&
+          !(Number(bus.latitude) === 0 && Number(bus.longitude) === 0)
+      ) || null
     : null;
 
-  const debugSelectedRoute =
-    selectedRoute && debugRouteConnection
-      ? {
-          ...selectedRoute,
-          debugConnection: debugRouteConnection,
-        }
-      : selectedRoute;
+  // Memoized so the map doesn't redraw the whole route on every re-render (e.g. each live bus tick).
+  const debugSelectedRoute = useMemo(
+    () =>
+      selectedRoute && debugRouteConnection
+        ? { ...selectedRoute, debugConnection: debugRouteConnection }
+        : selectedRoute,
+    [selectedRoute, debugRouteConnection]
+  );
 
   useEffect(() => {
     if (!passengerLocation || !selectedRoute?.path) {
@@ -932,7 +928,6 @@ export default function UserDashboard() {
 
     const passengerLat = Number(passengerLocation.latitude);
     const passengerLng = Number(passengerLocation.longitude);
-
     if (!Number.isFinite(passengerLat) || !Number.isFinite(passengerLng)) {
       setPassengerRouteDistance(null);
       setDebugRouteConnection(null);
@@ -941,7 +936,6 @@ export default function UserDashboard() {
     }
 
     const routePath = selectedRoute.path;
-
     if (!Array.isArray(routePath) || routePath.length < 2) {
       setPassengerRouteDistance(null);
       setDebugRouteConnection(null);
@@ -955,25 +949,12 @@ export default function UserDashboard() {
     for (const point of routePath) {
       const routeLat = Number(point.latitude);
       const routeLng = Number(point.longitude);
+      if (!Number.isFinite(routeLat) || !Number.isFinite(routeLng)) continue;
 
-      if (!Number.isFinite(routeLat) || !Number.isFinite(routeLng)) {
-        continue;
-      }
-
-      const distance = haversineDistanceMeters(
-        passengerLat,
-        passengerLng,
-        routeLat,
-        routeLng
-      );
-
+      const distance = haversineDistanceMeters(passengerLat, passengerLng, routeLat, routeLng);
       if (distance < nearestDistance) {
         nearestDistance = distance;
-
-        nearestRoutePoint = {
-          latitude: routeLat,
-          longitude: routeLng,
-        };
+        nearestRoutePoint = { latitude: routeLat, longitude: routeLng };
       }
     }
 
@@ -985,919 +966,426 @@ export default function UserDashboard() {
     }
 
     setPassengerRouteDistance(nearestDistance);
-
     setDebugRouteConnection({
-      passenger: {
-        latitude: passengerLat,
-        longitude: passengerLng,
-      },
+      passenger: { latitude: passengerLat, longitude: passengerLng },
       nearestRoutePoint,
     });
 
     const ROUTE_PROXIMITY_LIMIT = 1000;
-
     if (nearestDistance > ROUTE_PROXIMITY_LIMIT) {
-      setPassengerRouteWarning(
-        "The bus does not seem to be travelling through your selected location."
-      );
+      setPassengerRouteWarning("This bus does not pass your location.");
     } else {
       setPassengerRouteWarning(null);
     }
   }, [passengerLocation, selectedRoute]);
 
+  // 10. Where the opened bus is relative to the passenger's stop (computed locally along the route)
+  const selectedBusProgress = useMemo(() => {
+    if (!selectedBus) return getBusProgress(null, null);
+    const merged = liveSelectedBus
+      ? {
+          ...selectedBus,
+          ...liveSelectedBus,
+          isLive: true,
+          routePolyline: liveSelectedBus.routePolyline || selectedBus.routePolyline,
+          noStopRanges: selectedBus.noStopRanges,
+          noStopPathPoints: selectedBus.noStopPathPoints,
+        }
+      : { ...selectedBus, isLive: false };
+    return getBusProgress(merged, passengerLocation);
+  }, [selectedBus, liveSelectedBus, passengerLocation]);
+
+  // 11. Traffic-aware ETA from Google for the opened bus while it is still on its way.
+  // Distance-based progress stays the source of truth for passed / arriving.
+  const TRAFFIC_REFRESH_MS = 20000;
+  const stopPoint = selectedBusProgress.stopPoint;
+  const trafficKey =
+    selectedBus && stopPoint ? `${selectedBus.id}|${stopPoint.latitude},${stopPoint.longitude}` : "";
+  const isOnItsWay = selectedBusProgress.status === "approaching" || selectedBusProgress.status === "soon";
+
   useEffect(() => {
-    let isMounted = true;
+    if (!isOnItsWay || !trafficKey || !liveSelectedBus) return;
 
-    /*
-     * We need:
-     * 1. Passenger's selected boarding location
-     * 2. Live selected bus location
-     * 3. Selected bus route
-     */
-    if (!passengerLocation || !liveSelectedBus || !selectedRoute?.path) {
-      setBusDistance(null);
-      setBusEta(null);
-      setBusEtaError(null);
-      setBusEtaLoading(false);
-      return;
-    }
-
-    const busLatitude = Number(liveSelectedBus.latitude);
-    const busLongitude = Number(liveSelectedBus.longitude);
-
-    const passengerLatitude = Number(passengerLocation.latitude);
-    const passengerLongitude = Number(passengerLocation.longitude);
-
-    /*
-     * Ignore invalid / uninitialized coordinates.
-     */
-    if (
-      !Number.isFinite(busLatitude) ||
-      !Number.isFinite(busLongitude) ||
-      !Number.isFinite(passengerLatitude) ||
-      !Number.isFinite(passengerLongitude) ||
-      (busLatitude === 0 && busLongitude === 0)
-    ) {
-      setBusEta(null);
-      setBusDistance(null);
-      setBusEtaError("Waiting for the bus's live location...");
-      return;
-    }
-
-    /*
-     * Find the closest point on the selected bus route
-     * to the passenger's selected boarding location.
-     */
-    let nearestDistance = Infinity;
-    let nearestRoutePoint = null;
-
-    for (const point of selectedRoute.path) {
-      const routeLatitude = Number(point.latitude);
-      const routeLongitude = Number(point.longitude);
-
-      if (!Number.isFinite(routeLatitude) || !Number.isFinite(routeLongitude)) {
-        continue;
-      }
-
-      const distance = haversineDistanceMeters(
-        passengerLatitude,
-        passengerLongitude,
-        routeLatitude,
-        routeLongitude
-      );
-
-      if (distance < nearestDistance) {
-        nearestDistance = distance;
-
-        nearestRoutePoint = {
-          latitude: routeLatitude,
-          longitude: routeLongitude,
-        };
-      }
-    }
-
-    if (!nearestRoutePoint) {
-      setBusDistance(null);
-      setBusEta(null);
-      setBusEtaError("Could not find a point on the bus route.");
-      setBusEtaLoading(false);
-      return;
-    }
-
-    /*
-     * Rate limit Google Routes requests.
-     *
-     * WebSocket updates may arrive every few seconds,
-     * but we only ask Google for a new ETA every 10 seconds.
-     */
     const now = Date.now();
+    const last = lastTrafficRequestRef.current;
+    if (last.key === trafficKey && now - last.at < TRAFFIC_REFRESH_MS) return;
+    lastTrafficRequestRef.current = { key: trafficKey, at: now };
 
-    if (now - lastEtaRequestRef.current < 10000) {
-      return;
-    }
+    let isMounted = true;
+    const remainingMetersAtRequest = selectedBusProgress.remainingMeters;
+    const origin = { lat: Number(liveSelectedBus.latitude), lng: Number(liveSelectedBus.longitude) };
+    const destination = { lat: stopPoint.latitude, lng: stopPoint.longitude };
 
-    lastEtaRequestRef.current = now;
-
-    async function calculateBusArrival() {
+    (async () => {
       try {
-        setBusEtaLoading(true);
-        setBusEtaError(null);
-
         const googleMaps = await loadGoogleMaps();
-
-        if (!isMounted) {
-          return;
-        }
-
         const { Route: GoogleRoute } = await googleMaps.importLibrary("routes");
-
         const result = await GoogleRoute.computeRoutes({
-          /*
-           * START:
-           * Current live position of the bus
-           */
-          origin: {
-            lat: busLatitude,
-            lng: busLongitude,
-          },
-
-          /*
-           * DESTINATION:
-           * Closest point on the bus route to the
-           * passenger's selected boarding location
-           */
-          destination: {
-            lat: nearestRoutePoint.latitude,
-            lng: nearestRoutePoint.longitude,
-          },
-
+          origin,
+          destination,
           travelMode: "DRIVING",
-
-          fields: ["distanceMeters", "durationMillis"],
+          routingPreference: "TRAFFIC_AWARE",
+          fields: ["durationMillis"],
         });
-
-        if (!result.routes || result.routes.length === 0) {
-          throw new Error("Google Routes returned no route.");
-        }
-
-        const route = result.routes[0];
-
-        const distanceMeters = Number(route.distanceMeters || 0);
-        const durationMillis = Number(route.durationMillis || 0);
-
-        const distanceKm = distanceMeters / 1000;
-
-        const totalMinutes = Math.max(1, Math.round(durationMillis / 60000));
-
-        if (!isMounted) {
+        const durationMillis = Number(result?.routes?.[0]?.durationMillis);
+        if (!isMounted) return;
+        if (!Number.isFinite(durationMillis) || durationMillis <= 0) {
+          setTrafficEta(null);
           return;
         }
-
-        setBusDistance(`${distanceKm.toFixed(1)} km`);
-        setBusEta(`${totalMinutes} min`);
-
-        setBusEtaLoading(false);
-        setBusEtaError(null);
+        setTrafficEta({
+          key: trafficKey,
+          minutes: durationMillis / 60000,
+          remainingMetersAtRequest,
+        });
       } catch (error) {
-        console.error("Failed to calculate bus arrival:", error);
-
-        if (!isMounted) {
-          return;
-        }
-
-        setBusDistance(null);
-        setBusEta(null);
-        setBusEtaError("Could not calculate bus arrival time.");
-        setBusEtaLoading(false);
+        // Fall back to the distance-based estimate.
+        console.warn("Traffic-aware ETA unavailable:", error);
+        if (isMounted) setTrafficEta(null);
       }
-    }
-
-    calculateBusArrival();
+    })();
 
     return () => {
       isMounted = false;
     };
-  }, [
-    passengerLocation,
-    selectedRoute,
-    liveSelectedBus?.latitude,
-    liveSelectedBus?.longitude,
-  ]);
+    // Re-evaluate as the bus moves; the ref throttles actual requests.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnItsWay, trafficKey, liveSelectedBus?.latitude, liveSelectedBus?.longitude]);
+
+  const openedBusProgress = useMemo(() => {
+    // Only use a traffic estimate made for this bus and this stop.
+    return trafficEta && trafficEta.key === trafficKey
+      ? withTrafficEta(selectedBusProgress, trafficEta)
+      : selectedBusProgress;
+  }, [selectedBusProgress, trafficEta, trafficKey]);
+
+  // The list uses the refined estimate for the opened bus so both views agree.
+  const listBuses = useMemo(() => {
+    if (!selectedBus) return displayBuses;
+    return displayBuses
+      .map((b) => (b.id === selectedBus.id ? { ...b, progress: openedBusProgress } : b))
+      .sort(compareByProgress);
+  }, [displayBuses, selectedBus, openedBusProgress]);
+
+  const handleBackToBuses = () => {
+    setSelectedBus(null);
+    setSelectedRoute(null);
+  };
+
+  const showDevControls = Boolean(selectedRoute || selectedDirectRoute);
+
   return (
-    <div className="user-dashboard-container">
-      {/* ===================================================
-          ROUTE PLANNER TOGGLE
-          =================================================== */}
+    <div className="passenger-shell">
+      <AppTopbar connection={status}>
+        <button
+          type="button"
+          onClick={() => setIsRoutePanelOpen((prev) => !prev)}
+          className="ui-icon-btn"
+          aria-label={isRoutePanelOpen ? "Hide planner" : "Show planner"}
+          aria-pressed={isRoutePanelOpen}
+          title={isRoutePanelOpen ? "Hide planner" : "Show planner"}
+        >
+          {isRoutePanelOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+        </button>
+      </AppTopbar>
 
-      <button
-        type="button"
-        onClick={() => setIsRoutePanelOpen((prev) => !prev)}
-        className="user-route-panel-toggle"
-      >
-        <Compass size={16} />
-
-        {isRoutePanelOpen ? "Hide Route Planner" : "Plan a Journey"}
-      </button>
-
-      {/* ===================================================
-          SIDE PANEL
-          =================================================== */}
-
-      {isRoutePanelOpen && (
-        <div className="user-route-panel">
-          {/* PANEL HEADER */}
-
-          <div className="user-route-panel-header">
-            <div>
-              <div className="user-route-panel-title">Journey Planner</div>
-
-              <div className="user-route-panel-subtitle">
-                Find a registered bus or plan your own journey.
-              </div>
+      <div className="passenger-body">
+        <aside className={`passenger-panel ${isRoutePanelOpen ? "" : "is-collapsed"}`} aria-label="Trip planner">
+          <div className="passenger-panel-head">
+            <div className="ui-segmented" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "bus"}
+                onClick={() => {
+                  handleTabChange("bus");
+                  setIsRoutePanelOpen(true);
+                }}
+              >
+                <BusFront size={16} />
+                Find a bus
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "journey"}
+                onClick={() => {
+                  handleTabChange("journey");
+                  setIsRoutePanelOpen(true);
+                }}
+              >
+                <Route size={16} />
+                Plan a journey
+              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setIsRoutePanelOpen(false)}
-              className="user-route-panel-close"
-            >
-              <X size={16} />
-            </button>
           </div>
 
-          {/* =================================================
-              TABS
-              ================================================= */}
+          <div className="passenger-panel-scroll">
+            {activeTab === "bus" &&
+              (selectedBus ? (
+                <LiveTrackingCard
+                  selectedBus={selectedBus}
+                  liveSelectedBus={liveSelectedBus}
+                  passengerLocation={passengerLocation}
+                  pinPickerMode={pinPickerMode}
+                  setPinPickerMode={setStopPinMode}
+                  passengerLocationLoading={passengerLocationLoading}
+                  passengerLocationError={passengerLocationError}
+                  passengerRouteWarning={passengerRouteWarning}
+                  passengerRouteDistance={passengerRouteDistance}
+                  progress={openedBusProgress}
+                  handleUsePassengerCurrentLocation={handleUsePassengerCurrentLocation}
+                  handleClearPassengerLocation={handleClearPassengerLocation}
+                  setPassengerLocation={setPassengerLocation}
+                  setPassengerLocationError={setPassengerLocationError}
+                  onBack={handleBackToBuses}
+                />
+              ) : (
+                <BusSearchTab
+                  busOriginQuery={busOriginQuery}
+                  setBusOriginQuery={setBusOriginQuery}
+                  busDestinationQuery={busDestinationQuery}
+                  setBusDestinationQuery={setBusDestinationQuery}
+                  selectedBusOrigin={selectedBusOrigin}
+                  setSelectedBusOrigin={setSelectedBusOrigin}
+                  selectedBusDestination={selectedBusDestination}
+                  setSelectedBusDestination={setSelectedBusDestination}
+                  filteredBusOrigins={filteredBusOrigins}
+                  filteredBusDestinations={filteredBusDestinations}
+                  showBusOriginSuggestions={showBusOriginSuggestions}
+                  setShowBusOriginSuggestions={setShowBusOriginSuggestions}
+                  showBusDestinationSuggestions={showBusDestinationSuggestions}
+                  setShowBusDestinationSuggestions={setShowBusDestinationSuggestions}
+                  handleSelectBusOrigin={handleSelectBusOrigin}
+                  handleSelectBusDestination={handleSelectBusDestination}
+                  handleClearBusSearch={handleClearBusSearch}
+                  busSearchLoading={busSearchLoading}
+                  busSearchError={busSearchError}
+                  passengerLocation={passengerLocation}
+                  passengerLocationLoading={passengerLocationLoading}
+                  passengerLocationError={passengerLocationError}
+                  handleUsePassengerCurrentLocation={handleUsePassengerCurrentLocation}
+                  handleClearPassengerLocation={handleClearPassengerLocation}
+                  setPassengerLocation={setPassengerLocation}
+                  setPassengerLocationError={setPassengerLocationError}
+                  displayBuses={listBuses}
+                  selectedBus={selectedBus}
+                  handleSelectBus={handleSelectBus}
+                />
+              ))}
 
-          <div className="user-planner-tabs">
-            <button
-              type="button"
-              className={`user-planner-tab ${
-                activeTab === "bus" ? "active" : ""
-              }`}
-              onClick={() => handleTabChange("bus")}
-            >
-              <Bus size={15} />
-              Find a Bus
-            </button>
-
-            <button
-              type="button"
-              className={`user-planner-tab ${
-                activeTab === "journey" ? "active" : ""
-              }`}
-              onClick={() => handleTabChange("journey")}
-            >
-              <Compass size={15} />
-              Plan a Journey
-            </button>
+            {activeTab === "journey" && (
+              <JourneyPlannerTab
+                pickupLocation={pickupLocation}
+                setPickupLocation={setPickupLocation}
+                dropoffLocation={dropoffLocation}
+                setDropoffLocation={setDropoffLocation}
+                handleUseCurrentLocation={handleUseCurrentLocation}
+                handleSwap={handleSwap}
+                handleClearJourney={handleClearJourney}
+                pinPickerMode={pinPickerMode}
+                setPinPickerMode={setPinPickerMode}
+                journeyPlans={journeyPlans}
+                journeyLoading={journeyLoading}
+                journeyError={journeyError}
+                selectedJourneyPlan={selectedJourneyPlan}
+                handleSelectJourneyPlan={handleSelectJourneyPlan}
+                sortBy={sortBy}
+                setSortBy={setSortBy}
+              />
+            )}
           </div>
+        </aside>
 
-          {/* =================================================
-              TAB 1: FIND A BUS
-              ================================================= */}
+        <main className="passenger-map">
+          <BusMap
+            buses={
+              liveSelectedBus
+                ? openedBusProgress.status === "passed"
+                  ? []
+                  : [liveSelectedBus]
+                : selectedBus
+                ? []
+                : activeTab === "journey" && selectedJourneyPlan
+                ? buses.filter((b) =>
+                    selectedJourneyPlan.legs?.some(
+                      (l) => l.busId === b.id || l.routeNumber === b.routeNumber
+                    )
+                  )
+                : listBuses.filter((b) => b.hasLiveLocation && b.progress?.status !== "passed")
+            }
+            selectedRoute={debugSelectedRoute}
+            h3Layers={h3Layers}
+            showH3Hexagons={showH3Hexagons}
+            pickupLocation={activeTab === "bus" ? passengerLocation : pickupLocation}
+            dropoffLocation={activeTab === "bus" ? null : dropoffLocation}
+            pinPickerMode={pinPickerMode}
+            onPickupPinned={activeTab === "bus" ? handleStopPinned : handlePickupPinned}
+            onDropoffPinned={handleDropoffPinned}
+            directJourney={selectedDirectRoute}
+            devMode={devMode}
+          />
 
-          {activeTab === "bus" && (
-            <div className="user-tab-content">
-              <div className="user-route-section-title">
-                Find a registered bus
-              </div>
+          {showDevControls && (
+            <div className="dev-dock">
+              {devMenuOpen && (
+                <div className="dev-menu ui-floating" role="dialog" aria-label="Developer tools">
+                  <div className="ui-eyebrow">Developer</div>
 
-              <div className="user-route-section-subtitle">
-                Select the starting and destination cities of a registered bus.
-              </div>
-
-              {/* BUS ORIGIN */}
-
-              <div className="user-bus-search-field">
-                <label>Starting city</label>
-
-                <div className="user-city-dropdown-wrapper">
-                  <div className="user-city-input-box">
-                    <MapPin size={15} color="#3b82f6" />
-
-                    <input
-                      type="text"
-                      value={busOriginQuery}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setBusOriginQuery(val);
-                        setSelectedBusOrigin("");
-                        setSelectedBus(null);
-                        setSelectedRoute(null);
-                        setMatchingBuses([]);
-                        setBusSearchError(null);
-                        setShowBusOriginSuggestions(val.trim().length > 0);
-                      }}
-                      onFocus={() => {
-                        if (busOriginQuery.trim().length > 0) {
-                          setShowBusOriginSuggestions(true);
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Escape" || e.key === "Enter") {
-                          setShowBusOriginSuggestions(false);
-                        }
-                      }}
-                      placeholder="Type starting city... (e.g. Colombo)"
-                      className="user-city-input"
-                      autoComplete="off"
-                    />
-
-                    {busOriginQuery && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBusOriginQuery("");
-                          setSelectedBusOrigin("");
-                          setSelectedBus(null);
-                          setSelectedRoute(null);
-                          setMatchingBuses([]);
-                          setBusSearchError(null);
-                          setShowBusOriginSuggestions(false);
-                        }}
-                        className="user-input-clear-btn"
-                      >
-                        <X size={13} />
-                      </button>
-                    )}
-                  </div>
-
-                  {showBusOriginSuggestions &&
-                    busOriginQuery.trim().length > 0 && (
-                      <div className="user-dropdown-menu">
-                        {filteredBusOrigins.length > 0 ? (
-                          filteredBusOrigins.map((location, index) => (
-                            <button
-                              type="button"
-                              key={`${location}-${index}`}
-                              className={`user-dropdown-item ${
-                                selectedBusOrigin === location ? "active" : ""
-                              }`}
-                              onClick={() => handleSelectBusOrigin(location)}
-                            >
-                              <MapPin size={14} color="#3b82f6" />
-                              <span>{location}</span>
-                            </button>
-                          ))
-                        ) : (
-                          <div className="user-dropdown-empty">
-                            No cities matching &quot;{busOriginQuery}&quot;
-                          </div>
-                        )}
-                      </div>
-                    )}
-                </div>
-              </div>
-
-              {/* BUS DESTINATION */}
-
-              <div className="user-bus-search-field">
-                <label>Destination city</label>
-
-                <div className="user-city-dropdown-wrapper">
-                  <div className="user-city-input-box">
-                    <Navigation size={15} color="#ec4899" />
-
-                    <input
-                      type="text"
-                      value={busDestinationQuery}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setBusDestinationQuery(val);
-                        setSelectedBusDestination("");
-                        setSelectedBus(null);
-                        setSelectedRoute(null);
-                        setMatchingBuses([]);
-                        setBusSearchError(null);
-                        setShowBusDestinationSuggestions(val.trim().length > 0);
-                      }}
-                      onFocus={() => {
-                        if (busDestinationQuery.trim().length > 0) {
-                          setShowBusDestinationSuggestions(true);
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Escape" || e.key === "Enter") {
-                          setShowBusDestinationSuggestions(false);
-                        }
-                      }}
-                      placeholder="Type destination city... (e.g. Kandy)"
-                      className="user-city-input"
-                      autoComplete="off"
-                    />
-
-                    {busDestinationQuery && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBusDestinationQuery("");
-                          setSelectedBusDestination("");
-                          setSelectedBus(null);
-                          setSelectedRoute(null);
-                          setMatchingBuses([]);
-                          setBusSearchError(null);
-                          setShowBusDestinationSuggestions(false);
-                        }}
-                        className="user-input-clear-btn"
-                      >
-                        <X size={13} />
-                      </button>
-                    )}
-                  </div>
-
-                  {showBusDestinationSuggestions &&
-                    busDestinationQuery.trim().length > 0 && (
-                      <div className="user-dropdown-menu">
-                        {filteredBusDestinations.length > 0 ? (
-                          filteredBusDestinations.map((location, index) => (
-                            <button
-                              type="button"
-                              key={`${location}-${index}`}
-                              className={`user-dropdown-item ${
-                                selectedBusDestination === location
-                                  ? "active"
-                                  : ""
-                              }`}
-                              onClick={() =>
-                                handleSelectBusDestination(location)
-                              }
-                            >
-                              <Navigation size={14} color="#ec4899" />
-                              <span>{location}</span>
-                            </button>
-                          ))
-                        ) : (
-                          <div className="user-dropdown-empty">
-                            No cities matching &quot;{busDestinationQuery}&quot;
-                          </div>
-                        )}
-                      </div>
-                    )}
-                </div>
-              </div>
-
-              {/* SEARCH STATUS */}
-
-              {busSearchLoading && (
-                <div className="user-route-loading">
-                  Searching registered buses...
-                </div>
-              )}
-
-              {/* MATCHING BUSES LIST (ONLY SHOWN WHEN SEARCHED) */}
-
-              {(selectedBusOrigin ||
-                busOriginQuery ||
-                selectedBusDestination ||
-                busDestinationQuery) && (
-                <div className="user-matching-buses">
-                  <div className="user-route-section-title">
-                    Matching buses ({displayBuses.length})
-                  </div>
-
-                  <div className="user-route-section-subtitle">
-                    Select a bus to track its real-time GPS location and route.
-                  </div>
-
-                  {displayBuses.length > 0 ? (
-                    displayBuses.map((bus) => {
-                      const isLive = bus.isLive;
-
-                      return (
-                        <button
-                          type="button"
-                          key={bus.id}
-                          className={`user-matching-bus-card ${
-                            selectedBus?.id === bus.id ? "selected" : ""
-                          }`}
-                          onClick={() => handleSelectBus(bus)}
-                        >
-                          <div className="user-matching-bus-header">
-                            <div className="user-matching-bus-number">
-                              <Bus size={15} color="#38bdf8" />
-                              {bus.plateNumber || bus.id}
-                            </div>
-
-                            <span
-                              className={`user-bus-status-label ${
-                                isLive ? "live" : ""
-                              }`}
-                            >
-                              {isLive ? "Live GPS" : "Registered"}
-                            </span>
-                          </div>
-
-                          <div className="user-matching-bus-route">
-                            {bus.originCity ||
-                              bus.originLocation?.cityName ||
-                              "Origin"}
-                            {" → "}
-                            {bus.destinationCity ||
-                              bus.destinationLocation?.cityName ||
-                              "Destination"}
-                          </div>
-
-                          <div className="user-matching-bus-route-number">
-                            Route {bus.routeNumber || "—"}
-                          </div>
-                        </button>
-                      );
-                    })
-                  ) : (
-                    <div
-                      className="user-dropdown-empty"
-                      style={{ padding: "1rem", textAlign: "center" }}
+                  {selectedRoute && h3Layers && (
+                    <button
+                      type="button"
+                      className="dev-menu-row"
+                      role="switch"
+                      aria-checked={showH3Hexagons}
+                      onClick={() => setShowH3Hexagons((prev) => !prev)}
                     >
-                      No active buses found matching your search.
-                    </div>
+                      <span>
+                        Coverage hexagons
+                        <span className="ui-hint">Walking reach around the route</span>
+                      </span>
+                      <span className="ui-switch" aria-checked={showH3Hexagons} />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="dev-menu-row"
+                    role="switch"
+                    aria-checked={devMode}
+                    onClick={() => setDevMode((prev) => !prev)}
+                  >
+                    <span>
+                      Road snapping inspector
+                      <span className="ui-hint">Where trips join the road</span>
+                    </span>
+                    <span className="ui-switch" aria-checked={devMode} />
+                  </button>
+
+                  {selectedRoute && h3Layers && showH3Hexagons && (
+                    <ul className="dev-legend">
+                      <li>
+                        <span className="dev-swatch dist0" />
+                        On the route
+                        <span className="ui-mono ui-muted">{h3Layers.dist0?.length || 0}</span>
+                      </li>
+                      <li>
+                        <span className="dev-swatch dist1" />
+                        Within 300 m
+                        <span className="ui-mono ui-muted">{h3Layers.dist1?.length || 0}</span>
+                      </li>
+                      <li>
+                        <span className="dev-swatch dist2" />
+                        Within 600 m
+                        <span className="ui-mono ui-muted">{h3Layers.dist2?.length || 0}</span>
+                      </li>
+                    </ul>
                   )}
                 </div>
               )}
 
-              {(selectedBusOrigin ||
-                busOriginQuery ||
-                selectedBusDestination ||
-                busDestinationQuery) && (
-                <button
-                  type="button"
-                  onClick={handleClearBusSearch}
-                  className="user-clear-filter-btn"
-                >
-                  <X size={12} />
-                  Clear search
-                </button>
-              )}
-
-              {selectedBus && (
-                <div className="user-selected-bus-details">
-                  {/* BUS HEADER */}
-                  <div className="user-selected-bus-header">
-                    <div className="user-selected-bus-status-icon">
-                      <Bus size={16} />
-                    </div>
-
-                    <div className="user-selected-bus-heading">
-                      <strong>
-                        {selectedBus.plateNumber || selectedBus.id}
-                      </strong>
-
-                      <span>Route {selectedBus.routeNumber || "—"}</span>
-                    </div>
-
-                    <span
-                      className={
-                        liveSelectedBus ? "user-bus-online" : "user-bus-offline"
-                      }
-                    >
-                      {passengerRouteWarning && (
-                        <div className="user-route-warning">
-                          <MapPin size={15} />
-
-                          <div>
-                            <strong>Location is outside the bus route</strong>
-
-                            <span>{passengerRouteWarning}</span>
-
-                            {passengerRouteDistance !== null && (
-                              <small>
-                                Your location is approximately{" "}
-                                {(passengerRouteDistance / 1000).toFixed(1)} km
-                                from the bus route.
-                              </small>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                      {liveSelectedBus ? "LIVE" : "OFFLINE"}
-                    </span>
-                  </div>
-
-                  {/* ROUTE */}
-                  <div className="user-selected-bus-route">
-                    <span>
-                      {selectedBus.originCity ||
-                        selectedBus.originLocation?.cityName ||
-                        "Origin"}
-                    </span>
-
-                    <span className="user-selected-bus-route-arrow">→</span>
-
-                    <span>
-                      {selectedBus.destinationCity ||
-                        selectedBus.destinationLocation?.cityName ||
-                        "Destination"}
-                    </span>
-                  </div>
-
-                  {/* PASSENGER LOCATION */}
-                  <div className="user-bus-arrival-section">
-                    <div className="user-route-section-title">Bus arrival</div>
-
-                    <div className="user-route-section-subtitle">
-                      Choose your location to see how far the bus is from you.
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleUsePassengerCurrentLocation}
-                      disabled={passengerLocationLoading}
-                      className="user-current-location-btn"
-                    >
-                      <LocateFixed size={14} />
-
-                      {passengerLocationLoading
-                        ? "Locating you..."
-                        : "Use my current location"}
-                    </button>
-
-                    <NominatimPlacePicker
-                      value={passengerLocation}
-                      placeholder="Or search your location..."
-                      onSelect={(location) => {
-                        setPassengerLocation(location);
-                        setPassengerLocationError(null);
-                      }}
-                    />
-
-                    {passengerLocation && (
-                      <div className="user-passenger-location-selected">
-                        <div>
-                          <strong>
-                            {passengerLocation.placeName || "Selected location"}
-                          </strong>
-
-                          <span>
-                            {Number(passengerLocation.latitude).toFixed(5)},{" "}
-                            {Number(passengerLocation.longitude).toFixed(5)}
-                          </span>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={handleClearPassengerLocation}
-                          className="user-waypoint-remove-btn"
-                        >
-                          <X size={13} />
-                        </button>
-                      </div>
-                    )}
-
-                    {passengerLocationError && (
-                      <div className="user-route-error">
-                        {passengerLocationError}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* LIVE BUS INFORMATION */}
-                  <div className="user-live-bus-info">
-                    <div className="user-live-bus-info-row">
-                      <span>Distance to boarding point</span>
-
-                      <strong>
-                        {busEtaLoading
-                          ? "Calculating..."
-                          : busDistance || "Waiting..."}
-                      </strong>
-                    </div>
-
-                    <div className="user-live-bus-info-row">
-                      <span>Estimated arrival</span>
-
-                      <strong>
-                        {busEtaLoading
-                          ? "Calculating..."
-                          : busEta || "Waiting..."}
-                      </strong>
-                    </div>
-
-                    {busEtaError && (
-                      <div className="user-route-error">{busEtaError}</div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* =================================================
-              TAB 2: PLAN JOURNEY
-              ================================================= */}
-
-          {activeTab === "journey" && (
-            <div className="user-tab-content">
-              <div className="user-route-section-title">
-                Plan your own journey
-              </div>
-
-              <div className="user-route-section-subtitle">
-                Choose your starting point, add optional middle locations, and
-                select your destination.
-              </div>
-
-              {/* START */}
-
-              <div className="user-route-location-section">
-                <label>Starting location</label>
-
-                <NominatimPlacePicker
-                  value={originLocation}
-                  placeholder="Search starting location..."
-                  onSelect={(location) => {
-                    setOriginLocation(location);
-
-                    setSelectedRoute(null);
-
-                    setRouteError(null);
-                  }}
-                />
-
-                <button
-                  type="button"
-                  onClick={handleUseCurrentLocation}
-                  className="user-current-location-btn"
-                >
-                  <LocateFixed size={14} />
-                  Use my current location
-                </button>
-              </div>
-
-              {/* MIDDLE LOCATIONS */}
-
-              <div className="user-route-waypoints-section">
-                <div className="user-route-section-title">Middle locations</div>
-
-                <div className="user-route-section-subtitle">
-                  Add places your journey should pass through.
-                </div>
-
-                <NominatimPlacePicker
-                  value={newMiddleLocation}
-                  placeholder="Search a location to add..."
-                  onSelect={setNewMiddleLocation}
-                />
-
-                <button
-                  type="button"
-                  onClick={handleAddMiddleStop}
-                  disabled={!newMiddleLocation}
-                  className="user-add-waypoint-btn"
-                >
-                  Add Location
-                </button>
-
-                {middleStops.length > 0 ? (
-                  <div className="user-waypoints-list">
-                    {middleStops.map((stop, index) => (
-                      <div
-                        key={index}
-                        draggable
-                        onDragStart={() => handleDragStart(index)}
-                        onDragEnter={() => handleDragEnter(index)}
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={handleDrop}
-                        className="user-waypoint-item"
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 10,
-                            minWidth: 0,
-                          }}
-                        >
-                          <GripVertical size={14} color="#64748b" />
-
-                          <div
-                            style={{
-                              minWidth: 0,
-                            }}
-                          >
-                            <strong
-                              style={{
-                                display: "block",
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                              }}
-                            >
-                              {stop.location?.placeName ||
-                                stop.location?.cityName ||
-                                `Location ${index + 1}`}
-                            </strong>
-
-                            <span>Stop {index + 1}</span>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => removeMiddleStop(index)}
-                          className="user-waypoint-remove-btn"
-                        >
-                          <X size={14} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="user-waypoints-empty">
-                    No middle locations added.
-                  </div>
-                )}
-              </div>
-
-              {/* DESTINATION */}
-
-              <div className="user-route-location-section">
-                <label>Destination</label>
-
-                <NominatimPlacePicker
-                  value={destinationLocation}
-                  placeholder="Search destination..."
-                  onSelect={(location) => {
-                    setDestinationLocation(location);
-
-                    setSelectedRoute(null);
-
-                    setRouteError(null);
-                  }}
-                />
-              </div>
-
-              {/* SWAP */}
-
               <button
                 type="button"
-                onClick={handleSwap}
-                className="user-swap-btn"
+                onClick={() => setDevMenuOpen((prev) => !prev)}
+                className={`ui-btn ui-btn--secondary ui-btn--sm dev-dock-btn ${devMenuOpen ? "is-open" : ""}`}
+                aria-expanded={devMenuOpen}
               >
-                <ArrowLeftRight size={15} />
-                Swap
+                <Wrench size={14} />
+                Developer
               </button>
-
-              {/* ROUTE STATUS */}
-
-              {routeLoading && (
-                <div className="user-route-loading">
-                  Calculating road route...
-                </div>
-              )}
-
-              {routeError && (
-                <div className="user-route-error">{routeError}</div>
-              )}
-
-              {selectedRoute && activeTab === "journey" && (
-                <div className="user-route-status-bar">
-                  <div className="user-route-info-badge">
-                    <Compass size={14} />
-
-                    <span>{selectedRoute.name}</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleClearJourney}
-                    className="user-clear-filter-btn"
-                  >
-                    <X size={12} />
-                    Clear Journey
-                  </button>
-                </div>
-              )}
             </div>
           )}
-        </div>
-      )}
 
-      {/* ===================================================
-          MAIN MAP
-          =================================================== */}
+          {devMode && selectedDirectRoute && (
+            <section className="dev-inspector ui-floating ui-enter" aria-label="Road snapping inspector">
+              <header className="dev-inspector-head">
+                <span className="ui-section-title">Road snapping</span>
+                <span className="ui-tag">
+                  {(selectedDirectRoute.travelDirection || "FORWARD") === "REVERSE" ? "Reverse" : "Forward"}
+                </span>
+              </header>
 
-      <BusMap
-        buses={
-          liveSelectedBus
-            ? [liveSelectedBus]
-            : selectedBus
-            ? []
-            : displayBuses.filter((b) => b.hasLiveLocation)
-        }
-        selectedRoute={debugSelectedRoute}
-      />
+              <div className="dev-inspector-route">
+                <span className="ui-plate ui-plate--sm">{selectedDirectRoute.routeNumber}</span>
+                <span>
+                  {selectedDirectRoute.originCity} to {selectedDirectRoute.destinationCity}
+                </span>
+              </div>
 
-      {/* ===================================================
-          OWNER PORTAL
-          =================================================== */}
+              <div className="ui-kv">
+                <div className="ui-kv-row">
+                  <span>Ride distance</span>
+                  <span>{selectedDirectRoute.rideDistanceKm > 0 ? `${selectedDirectRoute.rideDistanceKm} km` : "—"}</span>
+                </div>
+                <div className="ui-kv-row">
+                  <span>Vertices travelled</span>
+                  <span>
+                    {Math.abs(selectedDirectRoute.alightPolylineIndex - selectedDirectRoute.boardPolylineIndex)}
+                  </span>
+                </div>
+                <div className="ui-kv-row">
+                  <span>GPS</span>
+                  <span className="ui-status">
+                    <span className={`ui-dot ${selectedDirectRoute.hasLiveBus ? "ui-dot--live" : "ui-dot--off"}`} />
+                    {selectedDirectRoute.hasLiveBus ? "Live" : "Static route"}
+                  </span>
+                </div>
+              </div>
 
-      <button
-        onClick={() => navigate("/owner")}
-        className="user-owner-portal-btn"
-      >
-        <Bus size={16} color="#34d399" />
-        Bus Owner Portal
-      </button>
+              {[
+                {
+                  title: "Boarding",
+                  index: selectedDirectRoute.boardPolylineIndex,
+                  lat: selectedDirectRoute.boardStopLat,
+                  lng: selectedDirectRoute.boardStopLng,
+                  walkLabel: "Walk to road",
+                  walk: selectedDirectRoute.pickupWalkMeters,
+                  hex: selectedDirectRoute.pickupHex,
+                  level: selectedDirectRoute.pickupDistanceLevel,
+                },
+                {
+                  title: "Drop-off",
+                  index: selectedDirectRoute.alightPolylineIndex,
+                  lat: selectedDirectRoute.alightStopLat,
+                  lng: selectedDirectRoute.alightStopLng,
+                  walkLabel: "Walk to destination",
+                  walk: selectedDirectRoute.dropoffWalkMeters,
+                  hex: selectedDirectRoute.dropoffHex,
+                  level: selectedDirectRoute.dropoffDistanceLevel,
+                },
+              ].map((p) => (
+                <div key={p.title} className="dev-inspector-group">
+                  <div className="ui-eyebrow">{p.title}</div>
+                  <div className="ui-kv">
+                    <div className="ui-kv-row">
+                      <span>Snapped vertex</span>
+                      <span className="ui-mono">
+                        #{p.index} of {selectedDirectRoute.totalPolylinePoints}
+                      </span>
+                    </div>
+                    <div className="ui-kv-row">
+                      <span>Road point</span>
+                      <span className="ui-mono">
+                        {p.lat?.toFixed(5)}, {p.lng?.toFixed(5)}
+                      </span>
+                    </div>
+                    <div className="ui-kv-row">
+                      <span>{p.walkLabel}</span>
+                      <span>{p.walk} m</span>
+                    </div>
+                    <div className="ui-kv-row">
+                      <span>H3 cell</span>
+                      <span className="ui-mono">
+                        {p.hex} · L{p.level}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

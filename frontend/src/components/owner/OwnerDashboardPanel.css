@@ -1,0 +1,230 @@
+/* Owner side panel: account row, bus console, registration form. */
+
+.owner-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 20px 24px 40px;
+}
+
+.owner-panel--auth {
+  width: 100%;
+  align-items: center;
+  padding: 0;
+}
+
+.owner-panel-loading {
+  padding: 40px 0;
+  justify-content: center;
+}
+
+.owner-panel-title {
+  font-size: var(--text-xl);
+  line-height: 28px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* Account row */
+.owner-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.owner-avatar {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--paper-raised);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.owner-account-email {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.owner-account .ui-btn {
+  margin-right: -8px;
+}
+
+/* Bus console card */
+.owner-bus {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+
+.owner-bus-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.owner-bus-heading {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.owner-bus-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--text-xl);
+  line-height: 28px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.owner-bus-title svg {
+  color: var(--ink-3);
+}
+
+.owner-bus-plate {
+  font-size: var(--text-sm);
+}
+
+.owner-sharing {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  border: 1px solid var(--hairline);
+}
+
+.owner-sharing.is-live {
+  background: var(--accent-wash);
+  border-color: rgba(255, 159, 28, 0.35);
+}
+
+.owner-sharing .ui-status {
+  color: var(--ink);
+}
+
+.owner-coords {
+  font-size: var(--text-xs);
+}
+
+/* Sections */
+.owner-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.owner-section + .owner-section {
+  padding-top: 24px;
+  border-top: 1px solid var(--hairline);
+}
+
+.owner-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.owner-time-row {
+  display: flex;
+  gap: 8px;
+}
+
+.owner-time-row .ui-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.owner-danger {
+  align-items: flex-start;
+}
+
+.owner-delete {
+  margin-left: -10px;
+  color: var(--negative);
+}
+
+.owner-delete:hover:not(:disabled) {
+  background: var(--negative-wash);
+  color: var(--negative);
+}
+
+.owner-modal-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: var(--r-md);
+  background: var(--paper);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.owner-modal-route svg {
+  color: var(--accent-strong);
+}
+
+/* --------------------------------------------------------------------------
+   Registration form
+   -------------------------------------------------------------------------- */
+
+.reg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.reg-form > .owner-section + .owner-section,
+.reg-form > .owner-section {
+  padding-top: 24px;
+  border-top: 1px solid var(--hairline);
+}
+
+.reg-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.reg-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+
+.reg-submit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+
+@media (max-width: 480px) {
+  .owner-panel {
+    padding: 16px 16px 32px;
+  }
+
+  .reg-grid {
+    grid-template-columns: 1fr;
+  }
+}

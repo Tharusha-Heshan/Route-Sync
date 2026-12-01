@@ -44,4 +44,14 @@ public class LocationSearchController {
             )
         );
     }
+
+    @GetMapping("/reverse")
+    public ResponseEntity<Map<String, Object>> reverseGeocode(
+            @RequestParam("lat") double lat,
+            @RequestParam("lng") double lng
+    ) {
+        return ResponseEntity.ok(
+            locationSearchService.reverseGeocode(lat, lng)
+        );
+    }
 }

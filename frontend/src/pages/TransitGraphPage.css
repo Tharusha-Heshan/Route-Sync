@@ -1,0 +1,213 @@
+/* Route graph (developer view) */
+
+.graph-shell {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}
+
+.graph-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.graph-canvas-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background-color: var(--surface-sunken);
+  background-image: radial-gradient(rgba(43, 45, 66, 0.12) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.graph-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.graph-overlay {
+  position: absolute;
+  z-index: 2;
+  padding: 12px 16px;
+}
+
+.graph-overlay--stats {
+  top: 16px;
+  left: 16px;
+  display: flex;
+  gap: 24px;
+}
+
+.graph-overlay--legend {
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.graph-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.graph-stat-value {
+  font-size: var(--text-lg);
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.graph-stat-value small {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.graph-legend {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.graph-legend li,
+.graph-transfer-walk {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Legend line samples match the canvas line styles */
+.graph-line {
+  width: 24px;
+  height: 0;
+  flex-shrink: 0;
+  border-top: 2px solid var(--ink);
+}
+
+.graph-line.is-d1 {
+  border-top: 2px dashed var(--ink-2);
+}
+
+.graph-line.is-d2 {
+  border-top: 2px dotted var(--ink-3);
+}
+
+.graph-empty {
+  position: absolute;
+  inset: 0;
+  justify-content: center;
+}
+
+.is-spinning {
+  animation: ui-spin 900ms linear infinite;
+}
+
+/* Side panel */
+.graph-side {
+  width: 340px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--hairline);
+}
+
+.graph-side-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+}
+
+.graph-side-section + .graph-side-section {
+  border-top: 1px solid var(--hairline);
+}
+
+.graph-side-section .ui-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.graph-route-list,
+.graph-transfer-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 -8px;
+}
+
+.graph-route {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: var(--r-md);
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.graph-route:hover {
+  background: var(--surface-sunken);
+}
+
+.graph-route.is-selected {
+  background: var(--accent-wash);
+}
+
+.graph-route-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-md);
+}
+
+.graph-route-text span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph-route-text .ui-mono {
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
+
+.graph-transfer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+@media (max-width: 860px) {
+  .graph-body {
+    flex-direction: column;
+  }
+
+  .graph-canvas-wrap {
+    flex: none;
+    height: 60vh;
+  }
+
+  .graph-side {
+    width: auto;
+    border-left: 0;
+    border-top: 1px solid var(--hairline);
+  }
+}

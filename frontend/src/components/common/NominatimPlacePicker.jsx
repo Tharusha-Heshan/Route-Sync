@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
+import { MapPin } from "lucide-react";
 
 export default function NominatimPlacePicker({
   value,
   onSelect,
-  placeholder = "Search location...",
+  placeholder = "Search a place",
+  icon: Icon = null,
+  ariaLabel,
 }) {
   const containerRef = useRef(null);
   const debounceRef = useRef(null);
@@ -115,101 +118,38 @@ export default function NominatimPlacePicker({
   };
 
   return (
-    <div
-      ref={containerRef}
-      style={{
-        position: "relative",
-        width: "100%",
-      }}
-    >
+    <div ref={containerRef} className="ui-input-group" style={{ width: "100%" }}>
+      {Icon && <Icon size={16} strokeWidth={1.5} />}
       <input
         type="text"
         value={query}
         onChange={handleChange}
         placeholder={placeholder}
-        className="register-input-field"
+        className="ui-input"
         autoComplete="off"
+        aria-label={ariaLabel || placeholder}
+        style={Icon ? undefined : { paddingLeft: 12 }}
       />
 
-      {loading && (
-        <div
-          style={{
-            position: "absolute",
-            right: "12px",
-            top: "50%",
-            transform: "translateY(-50%)",
-            fontSize: "0.7rem",
-            color: "#64748b",
-            pointerEvents: "none",
-          }}
-        >
-          Searching...
-        </div>
-      )}
+      {loading && <span className="ui-input-status">Searching</span>}
 
       {suggestions.length > 0 && (
-        <div
-          style={{
-            position: "absolute",
-            top: "calc(100% + 4px)",
-            left: 0,
-            right: 0,
-            zIndex: 10000,
-            maxHeight: "240px",
-            overflowY: "auto",
-            border: "1px solid rgba(255, 255, 255, 0.08)",
-            borderRadius: "8px",
-            background: "#0f172a",
-            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.35)",
-          }}
-        >
+        <div className="ui-menu" role="listbox">
           {suggestions.map((location, index) => (
             <button
               key={`${location.placeId || "location"}-${index}`}
               type="button"
+              role="option"
               onClick={() => handleSelect(location)}
-              style={{
-                display: "block",
-                width: "100%",
-                padding: "10px 12px",
-                border: "none",
-                borderBottom:
-                  index < suggestions.length - 1
-                    ? "1px solid rgba(255, 255, 255, 0.05)"
-                    : "none",
-                background: "transparent",
-                color: "#e2e8f0",
-                textAlign: "left",
-                cursor: "pointer",
-              }}
-              onMouseEnter={(event) => {
-                event.currentTarget.style.background =
-                  "rgba(59, 130, 246, 0.08)";
-              }}
-              onMouseLeave={(event) => {
-                event.currentTarget.style.background = "transparent";
-              }}
+              className="ui-menu-item"
             >
-              <div
-                style={{
-                  fontSize: "0.82rem",
-                  fontWeight: 600,
-                  lineHeight: 1.3,
-                }}
-              >
-                {location.placeName}
-              </div>
-
-              <div
-                style={{
-                  marginTop: "3px",
-                  fontSize: "0.68rem",
-                  color: "#64748b",
-                }}
-              >
-                {Number(location.latitude).toFixed(5)},{" "}
-                {Number(location.longitude).toFixed(5)}
-              </div>
+              <MapPin size={16} strokeWidth={1.5} />
+              <span className="ui-menu-item-text">
+                <span>{location.placeName}</span>
+                {location.cityName && location.cityName !== location.placeName && (
+                  <span className="ui-menu-item-meta">{location.cityName}</span>
+                )}
+              </span>
             </button>
           ))}
         </div>

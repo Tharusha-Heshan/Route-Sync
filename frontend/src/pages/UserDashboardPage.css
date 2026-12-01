@@ -1,1435 +1,764 @@
-:root {
-  --user-bg: #020617;
-  --user-panel-bg: rgba(15, 23, 42, 0.94);
-  --user-panel-border: rgba(255, 255, 255, 0.1);
+/* Passenger map: top bar, docked planner panel, map. */
 
-  --user-text: #f8fafc;
-  --user-muted: #94a3b8;
-  --user-subtle: #64748b;
-
-  --user-blue: #3b82f6;
-  --user-blue-light: #60a5fa;
-
-  --user-green: #34d399;
-  --user-pink: #ec4899;
-}
-
-/* =========================================================
-   MAIN DASHBOARD
-   ========================================================= */
-
-.user-dashboard-container {
-  position: relative;
-  width: 100vw;
+.passenger-shell {
   height: 100vh;
-
-  overflow: hidden;
-
-  background: var(--user-bg);
-}
-
-/* =========================================================
-   ROUTE PLANNER TOGGLE
-   ========================================================= */
-
-.user-route-panel-toggle {
-  position: fixed;
-
-  top: 24px;
-  left: 24px;
-
-  z-index: 2000;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  gap: 8px;
-
-  min-height: 42px;
-
-  padding: 10px 16px;
-
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 12px;
-
-  background: rgba(15, 23, 42, 0.9);
-
-  backdrop-filter: blur(18px);
-
-  color: #f8fafc;
-
-  font-size: 0.84rem;
-  font-weight: 600;
-
-  cursor: pointer;
-
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35),
-    0 0 0 1px rgba(255, 255, 255, 0.03);
-
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease,
-    transform 0.2s ease;
-}
-
-.user-route-panel-toggle:hover {
-  background: rgba(59, 130, 246, 0.18);
-
-  border-color: rgba(59, 130, 246, 0.45);
-
-  color: #60a5fa;
-
-  transform: translateY(-1px);
-}
-
-/* =========================================================
-   ROUTE PLANNER PANEL
-   ========================================================= */
-
-.user-route-panel {
-  position: fixed;
-
-  top: 82px;
-  left: 24px;
-  bottom: 24px;
-
-  width: 370px;
-  max-width: calc(100vw - 48px);
-
-  z-index: 1900;
-
+  height: 100dvh;
   display: flex;
   flex-direction: column;
+  background: var(--paper);
+}
 
+.passenger-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* --------------------------------------------------------------------------
+   Planner panel
+   -------------------------------------------------------------------------- */
+
+.passenger-panel {
+  position: relative;
+  z-index: 20;
+  width: var(--panel-w);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-right: 1px solid var(--hairline);
+  transition: margin-left var(--dur-enter) var(--ease);
+}
+
+.passenger-panel.is-collapsed {
+  margin-left: calc(var(--panel-w) * -1);
+}
+
+.passenger-panel-head {
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.passenger-panel-scroll {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  overflow-x: hidden;
-
-  padding: 18px;
-
-  background: var(--user-panel-bg);
-
-  backdrop-filter: blur(24px);
-
-  border: 1px solid var(--user-panel-border);
-
-  border-radius: 18px;
-
-  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(255, 255, 255, 0.025);
-
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
-
-  animation: user-route-panel-enter 0.22s ease-out;
+  padding: 20px 20px 32px;
 }
 
-.user-route-panel::-webkit-scrollbar {
-  width: 6px;
+.passenger-map {
+  position: relative;
+  flex: 1;
+  min-width: 0;
 }
 
-.user-route-panel::-webkit-scrollbar-track {
-  background: transparent;
+/* --------------------------------------------------------------------------
+   Planner views (shared by Find a bus, bus detail, Plan a journey)
+   -------------------------------------------------------------------------- */
+
+.planner-view {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
 }
 
-.user-route-panel::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-
-  border-radius: 999px;
+.planner-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
-.user-route-panel::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.24);
+.planner-results {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-@keyframes user-route-panel-enter {
-  from {
-    opacity: 0;
-    transform: translateX(-16px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
+.planner-results-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--hairline);
 }
 
-/* =========================================================
-   PANEL HEADER
-   ========================================================= */
+.planner-results-header .ui-btn {
+  margin-right: -8px;
+}
 
-.user-route-panel-header {
+/* Bus result rows */
+.bus-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 -8px;
+}
+
+.bus-row {
+  width: 100%;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+  border-radius: var(--r-md);
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.bus-row:hover {
+  background: var(--surface-sunken);
+}
+
+.bus-row.is-selected {
+  background: var(--accent-wash);
+}
+
+.bus-row-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bus-row-route {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.bus-row-route span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bus-row-route svg {
+  flex-shrink: 0;
+  color: var(--ink-3);
+}
+
+.bus-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--ink-3);
+}
+
+.bus-row-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.bus-row-chevron {
+  color: var(--ink-3);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.bus-row:hover .bus-row-chevron {
+  transform: translateX(2px);
+}
+
+/* --------------------------------------------------------------------------
+   Bus detail
+   -------------------------------------------------------------------------- */
+
+.detail-back {
+  align-self: flex-start;
+  margin: -8px 0 -8px -10px;
+}
+
+.detail-header {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
-
   gap: 12px;
-
-  margin-bottom: 16px;
-
-  padding-bottom: 16px;
-
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 
-.user-route-panel-title {
-  color: #f8fafc;
-
-  font-size: 1rem;
-
-  font-weight: 700;
-
-  line-height: 1.3;
-}
-
-.user-route-panel-subtitle {
-  margin-top: 5px;
-
-  color: #64748b;
-
-  font-size: 0.73rem;
-
-  line-height: 1.5;
-}
-
-.user-route-panel-close {
-  flex-shrink: 0;
-
-  width: 30px;
-  height: 30px;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  padding: 0;
-
-  border: 1px solid rgba(255, 255, 255, 0.1);
-
-  border-radius: 8px;
-
-  background: rgba(255, 255, 255, 0.04);
-
-  color: #94a3b8;
-
-  cursor: pointer;
-
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-}
-
-.user-route-panel-close:hover {
-  background: rgba(239, 68, 68, 0.12);
-
-  border-color: rgba(239, 68, 68, 0.35);
-
-  color: #f87171;
-}
-
-/* =========================================================
-   TABS
-   ========================================================= */
-
-.user-planner-tabs {
-  display: grid;
-
-  grid-template-columns: 1fr 1fr;
-
-  gap: 4px;
-
-  margin-bottom: 18px;
-
-  padding: 4px;
-
-  border: 1px solid rgba(255, 255, 255, 0.07);
-
-  border-radius: 10px;
-
-  background: rgba(255, 255, 255, 0.035);
-}
-
-.user-planner-tab {
-  min-height: 38px;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  gap: 7px;
-
-  padding: 8px 10px;
-
-  border: 1px solid transparent;
-
-  border-radius: 7px;
-
-  background: transparent;
-
-  color: #64748b;
-
-  font-size: 0.74rem;
-
-  font-weight: 700;
-
-  cursor: pointer;
-
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-}
-
-.user-planner-tab:hover {
-  background: rgba(255, 255, 255, 0.045);
-
-  color: #cbd5e1;
-}
-
-.user-planner-tab.active {
-  background: rgba(59, 130, 246, 0.14);
-
-  border-color: rgba(59, 130, 246, 0.28);
-
-  color: #60a5fa;
-
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
-}
-
-/* =========================================================
-   TAB CONTENT
-   ========================================================= */
-
-.user-tab-content {
+.detail-heading {
   min-width: 0;
-
-  animation: user-tab-content-enter 0.18s ease-out;
-}
-
-@keyframes user-tab-content-enter {
-  from {
-    opacity: 0;
-
-    transform: translateY(3px);
-  }
-
-  to {
-    opacity: 1;
-
-    transform: translateY(0);
-  }
-}
-
-/* =========================================================
-   GENERAL SECTION STYLES
-   ========================================================= */
-
-.user-route-location-section,
-.user-route-waypoints-section,
-.user-bus-search-section {
-  position: relative;
-
-  margin-bottom: 18px;
-}
-
-.user-route-location-section > label,
-.user-bus-search-field > label {
-  display: block;
-
-  margin-bottom: 7px;
-
-  color: #cbd5e1;
-
-  font-size: 0.75rem;
-
-  font-weight: 700;
-}
-
-.user-route-section-title {
-  color: #cbd5e1;
-
-  font-size: 0.78rem;
-
-  font-weight: 700;
-
-  line-height: 1.3;
-}
-
-.user-route-section-subtitle {
-  margin-top: 4px;
-
-  margin-bottom: 10px;
-
-  color: #64748b;
-
-  font-size: 0.7rem;
-
-  line-height: 1.45;
-}
-
-/* =========================================================
-   NOMINATIM INPUT
-   ========================================================= */
-
-.user-route-panel .register-input-field {
-  width: 100%;
-
-  min-height: 40px;
-
-  box-sizing: border-box;
-
-  padding: 9px 11px;
-
-  border: 1px solid rgba(255, 255, 255, 0.1);
-
-  border-radius: 9px;
-
-  background: rgba(255, 255, 255, 0.045);
-
-  color: #f8fafc;
-
-  outline: none;
-
-  font-size: 0.82rem;
-
-  font-weight: 500;
-
-  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
-}
-
-.user-route-panel .register-input-field::placeholder {
-  color: #64748b;
-}
-
-.user-route-panel .register-input-field:focus {
-  background: rgba(255, 255, 255, 0.065);
-
-  border-color: rgba(59, 130, 246, 0.65);
-
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
-}
-
-/* =========================================================
-   CITY DROPDOWN WRAPPER
-   ========================================================= */
-
-.user-city-dropdown-wrapper {
-  position: relative;
-
-  width: 100%;
-}
-
-/* =========================================================
-   CITY INPUT BOX
-   ========================================================= */
-
-.user-city-input-box {
   display: flex;
-
-  align-items: center;
-
-  gap: 8px;
-
-  min-height: 40px;
-
-  box-sizing: border-box;
-
-  padding: 7px 10px;
-
-  border: 1px solid rgba(255, 255, 255, 0.1);
-
-  border-radius: 9px;
-
-  background: rgba(255, 255, 255, 0.045);
-
-  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.user-city-input-box:focus-within {
-  background: rgba(255, 255, 255, 0.065);
-
-  border-color: rgba(59, 130, 246, 0.65);
-
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
-}
-
-.user-city-input {
-  flex: 1;
-
-  min-width: 0;
-
-  width: 100%;
-
-  border: none;
-
-  outline: none;
-
-  background: transparent;
-
-  color: #f8fafc;
-
-  font-size: 0.82rem;
-
-  font-weight: 500;
-}
-
-.user-city-input::placeholder {
-  color: #64748b;
-}
-
-/* =========================================================
-   INPUT CLEAR BUTTON
-   ========================================================= */
-
-.user-input-clear-btn {
-  width: 24px;
-  height: 24px;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  flex-shrink: 0;
-
-  padding: 0;
-
-  border: none;
-
-  border-radius: 6px;
-
-  background: transparent;
-
-  color: #64748b;
-
-  cursor: pointer;
-
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.user-input-clear-btn:hover {
-  background: rgba(239, 68, 68, 0.1);
-
-  color: #f87171;
-}
-
-/* =========================================================
-   AUTOCOMPLETE DROPDOWN
-   ========================================================= */
-
-.user-dropdown-menu {
-  position: absolute;
-
-  top: calc(100% + 6px);
-
-  left: 0;
-  right: 0;
-
-  z-index: 5000;
-
-  max-height: 220px;
-
-  overflow-y: auto;
-
-  padding: 4px;
-
-  border: 1px solid rgba(255, 255, 255, 0.1);
-
-  border-radius: 10px;
-
-  background: rgba(15, 23, 42, 0.98);
-
-  backdrop-filter: blur(20px);
-
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(255, 255, 255, 0.02);
-
-  scrollbar-width: thin;
-
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
-}
-
-.user-dropdown-menu::-webkit-scrollbar {
-  width: 5px;
-}
-
-.user-dropdown-menu::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.user-dropdown-menu::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-
-  border-radius: 999px;
-}
-
-.user-dropdown-item {
-  width: 100%;
-
-  display: flex;
-
-  align-items: center;
-
-  gap: 8px;
-
-  padding: 9px 10px;
-
-  border: none;
-
-  border-radius: 8px;
-
-  background: transparent;
-
-  color: #cbd5e1;
-
-  font-size: 0.75rem;
-
-  text-align: left;
-
-  cursor: pointer;
-
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.user-dropdown-item:hover,
-.user-dropdown-item.active {
-  background: rgba(59, 130, 246, 0.16);
-
-  color: #f8fafc;
-}
-
-.user-dropdown-item span {
-  min-width: 0;
-
-  overflow: hidden;
-
-  text-overflow: ellipsis;
-
-  white-space: nowrap;
-}
-
-.user-dropdown-empty {
-  padding: 12px 10px;
-
-  color: #64748b;
-
-  font-size: 0.7rem;
-
-  text-align: center;
-}
-
-/* =========================================================
-   BUS SEARCH FIELD
-   ========================================================= */
-
-.user-bus-search-field {
-  position: relative;
-
-  margin-bottom: 14px;
-}
-
-/* =========================================================
-   MATCHING BUS LIST
-   ========================================================= */
-
-.user-matching-buses {
-  margin-top: 16px;
-}
-
-.user-matching-buses .user-route-section-title {
-  margin-bottom: 3px;
-}
-
-.user-matching-buses .user-route-section-subtitle {
-  margin-bottom: 10px;
-}
-
-.user-matching-bus-card {
-  width: 100%;
-
-  display: block;
-
-  margin-top: 8px;
-
-  padding: 11px 12px;
-
-  border: 1px solid rgba(255, 255, 255, 0.08);
-
-  border-radius: 10px;
-
-  background: rgba(255, 255, 255, 0.035);
-
-  color: #f8fafc;
-
-  text-align: left;
-
-  cursor: pointer;
-
-  transition: background 0.18s ease, border-color 0.18s ease,
-    box-shadow 0.18s ease, transform 0.18s ease;
-}
-
-.user-matching-bus-card:hover {
-  background: rgba(59, 130, 246, 0.08);
-
-  border-color: rgba(59, 130, 246, 0.35);
-
-  transform: translateY(-1px);
-
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
-}
-
-.user-matching-bus-card.selected {
-  background: rgba(59, 130, 246, 0.12);
-
-  border-color: rgba(59, 130, 246, 0.55);
-
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(59, 130, 246, 0.08);
-}
-
-.user-matching-bus-header {
-  display: flex;
-
-  align-items: center;
-  justify-content: space-between;
-
-  gap: 8px;
-
-  margin-bottom: 7px;
-}
-
-.user-matching-bus-number {
-  display: flex;
-
-  align-items: center;
-
-  gap: 7px;
-
-  min-width: 0;
-
-  color: #f8fafc;
-
-  font-size: 0.82rem;
-
-  font-weight: 700;
-}
-
-.user-bus-status-label {
-  flex-shrink: 0;
-
-  padding: 3px 7px;
-
-  border: 1px solid rgba(16, 185, 129, 0.22);
-
-  border-radius: 999px;
-
-  background: rgba(16, 185, 129, 0.08);
-
-  color: #34d399;
-
-  font-size: 0.6rem;
-
-  font-weight: 700;
-
-  text-transform: uppercase;
-}
-
-.user-matching-bus-route {
-  overflow: hidden;
-
-  color: #cbd5e1;
-
-  font-size: 0.74rem;
-
-  line-height: 1.4;
-
-  text-overflow: ellipsis;
-
-  white-space: nowrap;
-}
-
-.user-matching-bus-route-number {
-  margin-top: 5px;
-
-  color: #64748b;
-
-  font-size: 0.68rem;
-
-  font-weight: 600;
-}
-
-/* =========================================================
-   SELECTED BUS STATUS
-   ========================================================= */
-
-.user-selected-bus-status {
-  display: flex;
-
-  align-items: center;
-
-  gap: 9px;
-
-  margin-top: 12px;
-
-  padding: 10px;
-
-  border: 1px solid rgba(16, 185, 129, 0.2);
-
-  border-radius: 9px;
-
-  background: rgba(16, 185, 129, 0.07);
-}
-
-.user-selected-bus-status-icon {
-  width: 30px;
-  height: 30px;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  flex-shrink: 0;
-
-  border-radius: 8px;
-
-  background: rgba(16, 185, 129, 0.12);
-
-  color: #34d399;
-}
-
-.user-selected-bus-status strong {
-  display: block;
-
-  color: #e2e8f0;
-
-  font-size: 0.75rem;
-}
-
-.user-selected-bus-status span {
-  display: block;
-
-  margin-top: 2px;
-
-  color: #64748b;
-
-  font-size: 0.66rem;
-}
-
-/* =========================================================
-   DIVIDER
-   ========================================================= */
-
-.user-planner-divider {
-  position: relative;
-
-  display: flex;
-
-  align-items: center;
-
-  justify-content: center;
-
-  margin: 18px 0;
-}
-
-.user-planner-divider::before {
-  content: "";
-
-  position: absolute;
-
-  left: 0;
-  right: 0;
-
-  height: 1px;
-
-  background: rgba(255, 255, 255, 0.07);
-}
-
-.user-planner-divider span {
-  position: relative;
-
-  z-index: 1;
-
-  padding: 0 8px;
-
-  background: var(--user-panel-bg);
-
-  color: #475569;
-
-  font-size: 0.62rem;
-
-  font-weight: 700;
-
-  letter-spacing: 0.08em;
-}
-
-/* =========================================================
-   CURRENT LOCATION BUTTON
-   ========================================================= */
-
-.user-current-location-btn {
-  width: 100%;
-
-  min-height: 36px;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  gap: 7px;
-
-  margin-top: 8px;
-
-  padding: 8px 10px;
-
-  border: 1px solid rgba(59, 130, 246, 0.22);
-
-  border-radius: 9px;
-
-  background: rgba(59, 130, 246, 0.08);
-
-  color: #60a5fa;
-
-  font-size: 0.74rem;
-
-  font-weight: 600;
-
-  cursor: pointer;
-
-  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
-}
-
-.user-current-location-btn:hover {
-  background: rgba(59, 130, 246, 0.16);
-
-  border-color: rgba(59, 130, 246, 0.4);
-
-  transform: translateY(-1px);
-}
-
-/* =========================================================
-   WAYPOINT ADD BUTTON
-   ========================================================= */
-
-.user-add-waypoint-btn {
-  width: 100%;
-
-  min-height: 36px;
-
-  margin-top: 8px;
-
-  padding: 8px 12px;
-
-  border: 1px solid rgba(139, 92, 246, 0.3);
-
-  border-radius: 9px;
-
-  background: rgba(139, 92, 246, 0.1);
-
-  color: #c4b5fd;
-
-  font-size: 0.74rem;
-
-  font-weight: 700;
-
-  cursor: pointer;
-
-  transition: background 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
-}
-
-.user-add-waypoint-btn:hover:not(:disabled) {
-  background: rgba(139, 92, 246, 0.2);
-
-  border-color: rgba(139, 92, 246, 0.5);
-}
-
-.user-add-waypoint-btn:disabled {
-  opacity: 0.4;
-
-  cursor: not-allowed;
-}
-
-/* =========================================================
-   WAYPOINT LIST
-   ========================================================= */
-
-.user-waypoints-list {
-  display: flex;
-
   flex-direction: column;
-
-  gap: 7px;
-
-  margin-top: 10px;
-}
-
-.user-waypoint-item {
-  display: flex;
-
-  align-items: center;
-  justify-content: space-between;
-
-  gap: 10px;
-
-  min-width: 0;
-
-  padding: 9px 10px;
-
-  border: 1px solid rgba(255, 255, 255, 0.08);
-
-  border-radius: 9px;
-
-  background: rgba(255, 255, 255, 0.035);
-
-  cursor: grab;
-
-  transition: background 0.18s ease, border-color 0.18s ease;
-}
-
-.user-waypoint-item:hover {
-  background: rgba(255, 255, 255, 0.06);
-
-  border-color: rgba(139, 92, 246, 0.3);
-}
-
-.user-waypoint-item:active {
-  cursor: grabbing;
-}
-
-.user-waypoint-item strong {
-  display: block;
-
-  overflow: hidden;
-
-  color: #e2e8f0;
-
-  font-size: 0.75rem;
-
-  font-weight: 600;
-
-  text-overflow: ellipsis;
-
-  white-space: nowrap;
-}
-
-.user-waypoint-item span {
-  display: block;
-
-  margin-top: 3px;
-
-  color: #64748b;
-
-  font-size: 0.65rem;
-}
-
-.user-waypoint-remove-btn {
-  width: 27px;
-  height: 27px;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  flex-shrink: 0;
-
-  padding: 0;
-
-  border: 1px solid rgba(255, 255, 255, 0.08);
-
-  border-radius: 7px;
-
-  background: rgba(255, 255, 255, 0.035);
-
-  color: #64748b;
-
-  cursor: pointer;
-
-  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
-}
-
-.user-waypoint-remove-btn:hover {
-  background: rgba(239, 68, 68, 0.12);
-
-  border-color: rgba(239, 68, 68, 0.3);
-
-  color: #f87171;
-}
-
-.user-waypoints-empty {
-  margin-top: 9px;
-
-  padding: 10px;
-
-  border: 1px dashed rgba(255, 255, 255, 0.08);
-
-  border-radius: 9px;
-
-  color: #475569;
-
-  font-size: 0.7rem;
-
-  text-align: center;
-}
-
-/* =========================================================
-   SWAP BUTTON
-   ========================================================= */
-
-.user-route-panel .user-swap-btn {
-  width: 100%;
-
-  min-height: 38px;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  gap: 7px;
-
-  margin-bottom: 4px;
-
-  padding: 8px 12px;
-
-  border: 1px solid rgba(255, 255, 255, 0.1);
-
-  border-radius: 9px;
-
-  background: rgba(255, 255, 255, 0.045);
-
-  color: #94a3b8;
-
-  font-size: 0.75rem;
-
-  font-weight: 600;
-
-  cursor: pointer;
-
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-}
-
-.user-route-panel .user-swap-btn:hover {
-  background: rgba(59, 130, 246, 0.12);
-
-  border-color: rgba(59, 130, 246, 0.35);
-
-  color: #60a5fa;
-}
-
-/* =========================================================
-   ROUTE LOADING
-   ========================================================= */
-
-.user-route-loading {
-  margin-top: 12px;
-
-  padding: 10px 12px;
-
-  border: 1px solid rgba(59, 130, 246, 0.18);
-
-  border-radius: 9px;
-
-  background: rgba(59, 130, 246, 0.08);
-
-  color: #60a5fa;
-
-  font-size: 0.72rem;
-
-  font-weight: 600;
-
-  line-height: 1.4;
-
-  text-align: center;
-}
-
-/* =========================================================
-   ROUTE ERROR
-   ========================================================= */
-
-.user-route-error {
-  margin-top: 10px;
-
-  padding: 10px 12px;
-
-  border: 1px solid rgba(239, 68, 68, 0.18);
-
-  border-radius: 9px;
-
-  background: rgba(239, 68, 68, 0.08);
-
-  color: #fca5a5;
-
-  font-size: 0.72rem;
-
-  line-height: 1.4;
-}
-
-/* =========================================================
-   ROUTE STATUS
-   ========================================================= */
-
-.user-route-status-bar {
-  display: flex;
-
-  align-items: center;
-  justify-content: space-between;
-
-  gap: 10px;
-
-  margin-top: 12px;
-
-  padding-top: 12px;
-
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.user-route-info-badge {
-  min-width: 0;
-
-  display: flex;
-
-  align-items: center;
-
-  gap: 6px;
-
-  color: #94a3b8;
-
-  font-size: 0.7rem;
-
-  font-weight: 500;
-}
-
-.user-route-info-badge span {
-  overflow: hidden;
-
-  text-overflow: ellipsis;
-
-  white-space: nowrap;
-}
-
-/* =========================================================
-   CLEAR BUTTON
-   ========================================================= */
-
-.user-clear-filter-btn {
-  display: inline-flex;
-
-  align-items: center;
-  justify-content: center;
-
-  flex-shrink: 0;
-
   gap: 4px;
-
-  padding: 4px 7px;
-
-  border: none;
-
-  border-radius: 6px;
-
-  background: transparent;
-
-  color: #94a3b8;
-
-  font-size: 0.7rem;
-
-  cursor: pointer;
-
-  transition: background 0.18s ease, color 0.18s ease;
 }
 
-.user-clear-filter-btn:hover {
-  background: rgba(239, 68, 68, 0.1);
-
-  color: #f87171;
-}
-
-/* =========================================================
-   OWNER PORTAL
-   ========================================================= */
-
-.user-owner-portal-btn {
-  position: fixed;
-
-  top: 24px;
-  right: 24px;
-
-  z-index: 2000;
-
+.detail-title {
   display: flex;
-
   align-items: center;
-  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--text-xl);
+  line-height: 28px;
+  font-weight: 500;
+  color: var(--ink);
+}
 
+.detail-title svg {
+  color: var(--ink-3);
+}
+
+.detail-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.detail-stats-hint {
+  margin-top: -12px;
+}
+
+.detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 20px;
+  border-top: 1px solid var(--hairline);
+}
+
+.location-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 4px 8px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--hairline-strong);
+}
+
+.location-chip > svg {
+  flex-shrink: 0;
+  color: var(--accent-strong);
+}
+
+.location-chip-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-md);
+}
+
+.location-chip-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.location-chip-text .ui-mono {
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
+
+/* --------------------------------------------------------------------------
+   Journey planner
+   -------------------------------------------------------------------------- */
+
+.journey-fields {
+  position: relative;
+  gap: 12px;
+}
+
+.journey-field-head {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+}
 
-  min-height: 42px;
+.journey-field-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: -8px;
+}
 
-  padding: 10px 16px;
+.journey-swap {
+  align-self: center;
+  margin: -4px 0;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface);
+  color: var(--ink-2);
+}
 
-  border: 1px solid rgba(255, 255, 255, 0.12);
+/* Plan cards */
+.plan-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 
-  border-radius: 12px;
-
-  background: rgba(15, 23, 42, 0.88);
-
-  backdrop-filter: blur(18px);
-
-  color: #f8fafc;
-
-  font-size: 0.84rem;
-
-  font-weight: 600;
-
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
   cursor: pointer;
-
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease,
-    transform 0.2s ease;
-
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 
-.user-owner-portal-btn:hover {
-  background: rgba(59, 130, 246, 0.16);
-
-  border-color: rgba(59, 130, 246, 0.4);
-
-  color: #60a5fa;
-
-  transform: translateY(-1px);
+.plan-card:hover {
+  border-color: var(--hairline-strong);
+  background: var(--surface-sunken);
 }
 
-/* =========================================================
-   OLD ACTIVE BUS PANEL
-   =========================================================
+.plan-card.is-selected {
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--accent);
+}
 
-   No longer rendered by the current UserDashboard.
-*/
+.plan-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 
-.user-active-buses-panel {
+.plan-plates {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.plan-plates-sep {
+  color: var(--ink-3);
+}
+
+.plan-duration {
+  flex-shrink: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: var(--text-xl);
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.plan-duration small {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.plan-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.plan-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.plan-summary {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.plan-expand {
+  align-self: flex-start;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -4px;
+  padding: 0 4px;
+  border-radius: var(--r-xs);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.plan-expand:hover {
+  color: var(--ink);
+}
+
+.plan-expand svg {
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.plan-expand svg.is-flipped {
+  transform: rotate(180deg);
+}
+
+/* The moment: the trip drawn as a route line */
+.plan-timeline {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.plan-step {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding-bottom: 14px;
+}
+
+.plan-step:last-child {
+  padding-bottom: 0;
+}
+
+.plan-step-rail {
+  position: relative;
+  width: 12px;
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+}
+
+/* stop node */
+.plan-step-rail::before {
+  content: "";
+  position: relative;
+  z-index: 1;
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2.5px var(--ink);
+}
+
+/* segment to the next stop */
+.plan-step-rail::after {
+  content: "";
+  position: absolute;
+  top: 16px;
+  bottom: -4px;
+  left: 50%;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.plan-step.is-walk .plan-step-rail::after {
+  width: 0;
+  margin-left: -1px;
+  background: none;
+  border-left: 2px dotted var(--ink-3);
+}
+
+.plan-step:last-child .plan-step-rail::after {
   display: none;
 }
 
-.user-route-warning {
+.plan-step-body {
+  min-width: 0;
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-
-  margin-top: 12px;
-  padding: 11px 12px;
-
-  border: 1px solid rgba(245, 158, 11, 0.25);
-  border-radius: 10px;
-
-  background: rgba(245, 158, 11, 0.08);
-
-  color: #fbbf24;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.user-route-warning > svg {
-  flex-shrink: 0;
-  margin-top: 2px;
+.plan-step-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--ink);
 }
 
-.user-route-warning strong {
-  display: block;
-
-  color: #fbbf24;
-
-  font-size: 0.74rem;
-  font-weight: 700;
+.plan-step.is-walk .plan-step-title {
+  font-weight: 400;
+  color: var(--ink-2);
 }
 
-.user-route-warning span {
-  display: block;
-
-  margin-top: 3px;
-
-  color: #fcd34d;
-
-  font-size: 0.7rem;
-  line-height: 1.4;
+.plan-step-title > svg {
+  color: var(--ink-3);
 }
 
-.user-route-warning small {
-  display: block;
+.plan-step-sub {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
 
+/* --------------------------------------------------------------------------
+   Developer tools (on the map)
+   -------------------------------------------------------------------------- */
+
+.dev-dock {
+  position: absolute;
+  right: 16px;
+  bottom: 24px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.dev-dock-btn {
+  box-shadow: var(--shadow-sm);
+}
+
+.dev-dock-btn.is-open {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+
+.dev-menu {
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  animation: ui-menu-in var(--dur-menu) var(--ease);
+}
+
+.dev-menu > .ui-eyebrow {
+  padding: 0 8px 4px;
+}
+
+.dev-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px;
+  border-radius: var(--r-md);
+  text-align: left;
+  font-size: var(--text-md);
+  color: var(--ink);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.dev-menu-row:hover {
+  background: var(--surface-sunken);
+}
+
+.dev-menu-row > span:first-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.dev-legend {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin-top: 4px;
-
-  color: #a16207;
-
-  font-size: 0.66rem;
+  padding: 12px 8px 4px;
+  border-top: 1px solid var(--hairline);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
 }
 
-/* =========================================================
-   RESPONSIVE
-   ========================================================= */
+.dev-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dev-legend li .ui-mono {
+  margin-left: auto;
+  font-size: var(--text-xs);
+}
+
+.dev-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.dev-swatch.dist0 {
+  background: var(--accent);
+}
+
+.dev-swatch.dist1 {
+  background: #FFBF66;
+}
+
+.dev-swatch.dist2 {
+  background: var(--accent-soft);
+}
+
+.dev-inspector {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 15;
+  width: 320px;
+  max-height: calc(100% - 96px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+
+.dev-inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dev-inspector-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.dev-inspector-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.dev-inspector .ui-kv-row .ui-mono {
+  font-size: var(--text-xs);
+}
+
+/* --------------------------------------------------------------------------
+   Small screens: the planner becomes a bottom sheet
+   -------------------------------------------------------------------------- */
 
 @media (max-width: 768px) {
-  .user-route-panel-toggle {
-    top: 12px;
-    left: 12px;
-
-    min-height: 40px;
-
-    padding: 9px 12px;
-
-    font-size: 0.76rem;
+  .passenger-body {
+    flex-direction: column;
   }
 
-  .user-route-panel {
-    top: 62px;
-    left: 10px;
-    right: 10px;
-    bottom: 10px;
+  .passenger-map {
+    position: absolute;
+    inset: 0;
+  }
 
+  .passenger-panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
     width: auto;
-    max-width: none;
-
-    padding: 15px;
-
-    border-radius: 16px;
+    max-height: 64%;
+    border-right: 0;
+    border-top: 1px solid var(--hairline);
+    border-radius: var(--r-xl) var(--r-xl) 0 0;
+    box-shadow: var(--shadow-lg);
+    transition: transform var(--dur-enter) var(--ease);
   }
 
-  .user-owner-portal-btn {
-    top: auto;
-    right: 12px;
-    bottom: 12px;
+  .passenger-panel.is-collapsed {
+    margin-left: 0;
+    transform: translateY(calc(100% - 64px));
+  }
 
-    min-height: 40px;
+  .passenger-panel-head {
+    position: relative;
+    padding: 20px 16px 12px;
+  }
 
-    padding: 9px 12px;
+  .passenger-panel-head::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    width: 32px;
+    height: 4px;
+    margin-left: -16px;
+    border-radius: 2px;
+    background: var(--hairline-strong);
+  }
 
-    font-size: 0.76rem;
+  .passenger-panel-scroll {
+    padding: 16px 16px 24px;
+  }
+
+  .dev-dock,
+  .dev-inspector {
+    display: none;
   }
 }
 
-@media (max-width: 480px) {
-  .user-route-panel {
-    padding: 13px;
-  }
+/* --------------------------------------------------------------------------
+   Your stop + arrival status
+   -------------------------------------------------------------------------- */
 
-  .user-route-panel-title {
-    font-size: 0.92rem;
-  }
+.stop-field-head {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 
-  .user-route-panel-subtitle {
-    font-size: 0.68rem;
-  }
+.stop-field-pin {
+  margin-right: -8px;
+}
 
-  .user-planner-tab {
-    min-height: 36px;
+.stop-field-inputs {
+  display: flex;
+  gap: 8px;
+}
 
-    padding: 7px 8px;
+.stop-field-inputs > :first-child {
+  flex: 1;
+  min-width: 0;
+}
 
-    font-size: 0.69rem;
-  }
+.bus-row-eta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  font-size: var(--text-lg);
+  font-weight: 500;
+  color: var(--ink);
+}
 
-  .user-matching-bus-card {
-    padding: 10px;
-  }
+.bus-row-eta small {
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--ink-2);
+}
 
-  .user-matching-bus-number {
-    font-size: 0.78rem;
-  }
+.bus-row.is-passed {
+  opacity: 0.6;
+}
 
-  .user-matching-bus-route {
-    font-size: 0.7rem;
-  }
+.bus-row.is-passed .ui-plate {
+  background: var(--ink-3);
+}
 
-  .user-owner-portal-btn {
-    padding: 8px 10px;
+.detail-notice-action {
+  margin-top: 10px;
+}
 
-    font-size: 0.72rem;
-  }
+.ui-notice > div > span {
+  display: block;
 }

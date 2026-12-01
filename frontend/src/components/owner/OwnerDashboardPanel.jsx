@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { LogOut } from "lucide-react";
+import { LogOut, TriangleAlert } from "lucide-react";
 import { auth } from "../../lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import FirebaseAuth from "../common/FirebaseAuth";
@@ -151,11 +151,11 @@ export default function OwnerDashboardPanel({
         setRegisteredBus(null);
         setIsSharing(false);
       } else {
-        setError("Could not load your registered bus.");
+        setError("Could not load your bus. Refresh to try again");
       }
     } catch (err) {
       console.error("Failed to fetch my-bus:", err);
-      setError("Network error loading your bus details.");
+      setError("Could not reach the server to load your bus");
     } finally {
       setLoading(false);
     }
@@ -211,7 +211,7 @@ export default function OwnerDashboardPanel({
     setGpsError(null);
 
     if (!navigator.geolocation) {
-      setGpsError("Geolocation is not supported by this browser.");
+      setGpsError("This browser cannot share location. Try a phone browser");
       return;
     }
 
@@ -233,7 +233,7 @@ export default function OwnerDashboardPanel({
       },
       (err) => {
         console.error("Geolocation watch error:", err);
-        setGpsError("Unable to retrieve GPS position. Check permissions.");
+        setGpsError("No GPS signal. Allow location access for this site");
       },
       {
         enableHighAccuracy: true,
@@ -306,11 +306,11 @@ export default function OwnerDashboardPanel({
           stopGps();
         }
       } else {
-        setError(`Failed to update status. Status: ${res.status}`);
+        setError(`Could not change sharing (error ${res.status})`);
       }
     } catch (err) {
       console.error("Toggle active error:", err);
-      setError("Network error while updating sharing status.");
+      setError("Could not reach the server to change sharing");
     } finally {
       setIsToggling(false);
     }
@@ -341,11 +341,11 @@ export default function OwnerDashboardPanel({
           travelDirection: data.travelDirection,
         }));
       } else {
-        setError("Failed to switch travel direction.");
+        setError("Could not switch direction");
       }
     } catch (err) {
       console.error("Switch direction error:", err);
-      setError("Network error while switching direction.");
+      setError("Could not reach the server to switch direction");
     } finally {
       setIsUpdatingDirection(false);
     }
@@ -378,11 +378,11 @@ export default function OwnerDashboardPanel({
           nextTripDirection: data.nextTripDirection,
         }));
       } else {
-        setError("Failed to save next trip schedule.");
+        setError("Could not save the next trip");
       }
     } catch (err) {
       console.error("Save next trip error:", err);
-      setError("Network error while saving schedule.");
+      setError("Could not reach the server to save the next trip");
     }
   };
 
@@ -390,12 +390,12 @@ export default function OwnerDashboardPanel({
   const handleRegister = async (e) => {
     e.preventDefault();
     if (!user) {
-      setError("You must be authenticated to register a bus.");
+      setError("Sign in to register a bus");
       return;
     }
 
     if (!originLocation || !destinationLocation) {
-      setError("Please search and select valid origin and destination locations.");
+      setError("Pick the start and end from the search results");
       return;
     }
 
@@ -477,11 +477,11 @@ export default function OwnerDashboardPanel({
         }
       } else {
         const errText = await res.text();
-        setError(errText || "Registration failed. Verify all fields.");
+        setError(errText || "Registration failed. Check the details and try again");
       }
     } catch (err) {
       console.error("Bus registration exception:", err);
-      setError("Network error connecting to the registration system.");
+      setError("Could not reach the server to register your bus");
     } finally {
       setRegistering(false);
     }
@@ -522,10 +522,10 @@ export default function OwnerDashboardPanel({
           onDataDeleted();
         }
       } else {
-        setError(`Failed to delete vehicle. Server responded with status ${res.status}`);
+        setError(`Could not remove the bus (error ${res.status})`);
       }
     } catch (err) {
-      setError("Network connectivity breakdown. Could not communicate deletion request.");
+      setError("Could not reach the server to remove the bus");
     } finally {
       setIsDeleting(false);
     }
@@ -561,22 +561,42 @@ export default function OwnerDashboardPanel({
     setMiddleStops((prev) => prev.filter((_, i) => i !== index));
   };
 
-  // Loading Screen
+  const handleSignOut = async () => {
+    try {
+      if (registeredBus && isSharing && user) {
+        const token = await user.getIdToken();
+        await fetch(`/api/buses/${registeredBus.busId}/toggle-active`, {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ active: false }),
+        });
+      }
+    } catch (toggleError) {
+      console.error("Auto-stop sharing before signout failed:", toggleError);
+    } finally {
+      stopGps();
+      await signOut(auth);
+      if (onSignedOut) onSignedOut();
+    }
+  };
+
   if (authLoading || loading) {
     return (
-      <div className="owner-dashboard-panel">
-        <div className="owner-loading-state">
-          <div className="owner-loading-spinner" />
-          <span>Synchronizing owner workspace...</span>
+      <div className="owner-panel">
+        <div className="ui-loading owner-panel-loading">
+          <span className="ui-spinner" />
+          Loading your bus
         </div>
       </div>
     );
   }
 
-  // Auth Screen
   if (!user) {
     return (
-      <div className="owner-dashboard-panel">
+      <div className="owner-panel owner-panel--auth">
         <FirebaseAuth
           onAuthSuccess={(authUser) => {
             setUser(authUser);
@@ -588,65 +608,42 @@ export default function OwnerDashboardPanel({
   }
 
   return (
-    <div className="owner-dashboard-panel">
-      {/* HEADER WITH USER INFO & LOGOUT */}
-      <div className="owner-panel-top-bar">
-        <div className="owner-user-info">
-          <div className="owner-user-avatar">
-            {user.email ? user.email[0].toUpperCase() : "O"}
-          </div>
-          <div className="owner-user-text">
-            <span className="owner-user-role">Authenticated Owner</span>
-            <span className="owner-user-email">{user.email}</span>
-          </div>
-        </div>
-
-        <button
-          onClick={async () => {
-            try {
-              if (registeredBus && isSharing && user) {
-                const token = await user.getIdToken();
-                await fetch(`/api/buses/${registeredBus.busId}/toggle-active`, {
-                  method: "PUT",
-                  headers: {
-                    Authorization: `Bearer ${token}`,
-                    "Content-Type": "application/json",
-                  },
-                  body: JSON.stringify({ active: false }),
-                });
-              }
-            } catch (toggleError) {
-              console.error("Auto-stop sharing before signout failed:", toggleError);
-            } finally {
-              stopGps();
-              await signOut(auth);
-              if (onSignedOut) onSignedOut();
-            }
-          }}
-          title="Sign out"
-          className="owner-signout-btn"
-        >
+    <div className="owner-panel">
+      <div className="owner-account">
+        <span className="owner-avatar" aria-hidden="true">
+          {user.email ? user.email[0].toUpperCase() : "O"}
+        </span>
+        <span className="owner-account-email">{user.email}</span>
+        <button type="button" onClick={handleSignOut} className="ui-btn ui-btn--ghost ui-btn--sm">
           <LogOut size={14} />
-          Sign Out
+          Sign out
         </button>
       </div>
 
       {registeredBus ? (
-        <OwnerLiveGpsHud
-          registeredBus={registeredBus}
-          isSharing={isSharing}
-          currentPos={currentPos}
-          gpsError={gpsError}
-          isToggling={isToggling}
-          handleToggleActive={handleToggleActive}
-          showDeleteModal={showDeleteModal}
-          setShowDeleteModal={setShowDeleteModal}
-          isDeleting={isDeleting}
-          handleDeleteBus={handleDeleteBus}
-          handleSwitchDirection={handleSwitchDirection}
-          handleSaveNextTrip={handleSaveNextTrip}
-          isUpdatingDirection={isUpdatingDirection}
-        />
+        <>
+          {error && (
+            <div className="ui-notice ui-notice--error">
+              <TriangleAlert size={16} />
+              {error}
+            </div>
+          )}
+          <OwnerLiveGpsHud
+            registeredBus={registeredBus}
+            isSharing={isSharing}
+            currentPos={currentPos}
+            gpsError={gpsError}
+            isToggling={isToggling}
+            handleToggleActive={handleToggleActive}
+            showDeleteModal={showDeleteModal}
+            setShowDeleteModal={setShowDeleteModal}
+            isDeleting={isDeleting}
+            handleDeleteBus={handleDeleteBus}
+            handleSwitchDirection={handleSwitchDirection}
+            handleSaveNextTrip={handleSaveNextTrip}
+            isUpdatingDirection={isUpdatingDirection}
+          />
+        </>
       ) : (
         <OwnerRegistrationForm
           plateNumber={plateNumber}

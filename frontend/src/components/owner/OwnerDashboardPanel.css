@@ -1,951 +1,230 @@
-/* =========================================================
-   OWNER DASHBOARD PANEL
-   ========================================================= */
+/* Owner side panel: account row, bus console, registration form. */
 
-.owner-panel-container {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  padding: 14px;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-
-.owner-panel-container,
-.owner-card-panel,
-.location-section,
-.middle-cities-section,
-.location-input-row,
-.exact-location-column,
-.city-name-column,
-.google-place-picker-wrapper {
-  overflow: visible;
-}
-
-/* =========================================================
-     LOADING
-     ========================================================= */
-
-.owner-panel-loading-state {
-  padding: 3rem;
-  text-align: center;
-}
-
-.owner-panel-loading-spinner {
-  animation: spin 1.2s linear infinite;
-  color: #3b82f6;
-}
-
-.owner-panel-loading-text {
-  color: #64748b;
-  margin-top: 12px;
-}
-
-.owner-user-header {
+.owner-panel {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12px;
+  flex-direction: column;
+  gap: 24px;
+  padding: 20px 24px 40px;
 }
 
-.owner-user-welcome {
-  font-size: 0.75rem;
-  color: #475569;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.owner-user-name {
-  margin-top: 2px;
-  font-size: 1.15rem;
-  font-weight: 700;
-  color: #f8fafc;
-}
-
-.owner-user-email {
-  font-size: 0.75rem;
-  color: #34d399;
-}
-
-.owner-signout-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0.45rem 0.75rem;
-  border: 1px solid rgba(239, 68, 68, 0.2);
-  border-radius: 8px;
-  background: rgba(239, 68, 68, 0.08);
-  color: #f87171;
-  font-size: 0.8rem;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.owner-signout-btn:hover {
-  background: rgba(239, 68, 68, 0.15);
-  border-color: rgba(239, 68, 68, 0.35);
-}
-
-/* =========================================================
-     GENERAL CARD
-     ========================================================= */
-
-.owner-card-panel {
-  position: relative;
+.owner-panel--auth {
   width: 100%;
-  max-width: 100%;
-  padding: 16px;
+  align-items: center;
+  padding: 0;
 }
 
-/* =========================================================
-     REGISTER FORM HEADER
-     ========================================================= */
+.owner-panel-loading {
+  padding: 40px 0;
+  justify-content: center;
+}
 
-.register-form-header {
+.owner-panel-title {
+  font-size: var(--text-xl);
+  line-height: 28px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* Account row */
+.owner-account {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--hairline);
 }
 
-.register-form-icon-box {
-  padding: 0.5rem;
-  border-radius: 9px;
-  background: rgba(59, 130, 246, 0.1);
+.owner-avatar {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--paper-raised);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink);
 }
 
-.register-form-title {
-  font-size: 0.95rem;
-  font-weight: 700;
+.owner-account-email {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
 }
 
-.register-form-subtitle {
-  font-size: 0.72rem;
-  color: #475569;
+.owner-account .ui-btn {
+  margin-right: -8px;
 }
 
-/* =========================================================
-     BASIC FORM FIELDS
-     ========================================================= */
-
-.city-autocomplete-label {
-  display: block;
-  margin-bottom: 5px;
-  color: #64748b;
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+/* Bus console card */
+.owner-bus {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
 }
 
-.register-grid-2col {
+.owner-bus-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.owner-bus-heading {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.owner-bus-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--text-xl);
+  line-height: 28px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.owner-bus-title svg {
+  color: var(--ink-3);
+}
+
+.owner-bus-plate {
+  font-size: var(--text-sm);
+}
+
+.owner-sharing {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  border: 1px solid var(--hairline);
+}
+
+.owner-sharing.is-live {
+  background: var(--accent-wash);
+  border-color: rgba(255, 159, 28, 0.35);
+}
+
+.owner-sharing .ui-status {
+  color: var(--ink);
+}
+
+.owner-coords {
+  font-size: var(--text-xs);
+}
+
+/* Sections */
+.owner-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.owner-section + .owner-section {
+  padding-top: 24px;
+  border-top: 1px solid var(--hairline);
+}
+
+.owner-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.owner-time-row {
+  display: flex;
+  gap: 8px;
+}
+
+.owner-time-row .ui-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.owner-danger {
+  align-items: flex-start;
+}
+
+.owner-delete {
+  margin-left: -10px;
+  color: var(--negative);
+}
+
+.owner-delete:hover:not(:disabled) {
+  background: var(--negative-wash);
+  color: var(--negative);
+}
+
+.owner-modal-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: var(--r-md);
+  background: var(--paper);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.owner-modal-route svg {
+  color: var(--accent-strong);
+}
+
+/* --------------------------------------------------------------------------
+   Registration form
+   -------------------------------------------------------------------------- */
+
+.reg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.reg-form > .owner-section + .owner-section,
+.reg-form > .owner-section {
+  padding-top: 24px;
+  border-top: 1px solid var(--hairline);
+}
+
+.reg-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.reg-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: 12px;
 }
 
-.register-col-item {
-  min-width: 0;
-}
 
-.register-input-field {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  background: rgba(7, 9, 14, 0.7);
-  color: #f8fafc;
-  font-size: 0.88rem;
-  outline: none;
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.register-input-field:focus {
-  border-color: rgba(59, 130, 246, 0.5);
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.08);
-}
-
-.register-input-field::placeholder {
-  color: #475569;
-}
-
-/* =========================================================
-     LOCATION SECTION
-     ========================================================= */
-
-.location-section {
-  position: relative;
-  width: 100%;
-  margin-bottom: 12px;
-}
-
-.location-input-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(140px, 0.9fr);
-  gap: 10px;
-  align-items: end;
-}
-
-.exact-location-column,
-.city-name-column {
-  position: relative;
-  min-width: 0;
-}
-
-.location-field-label {
-  display: block;
-  margin-bottom: 5px;
-  color: rgba(255, 255, 255, 0.42);
-  font-size: 0.68rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-/* =========================================================
-     GOOGLE PLACE PICKER
-     ========================================================= */
-
-.google-place-picker-wrapper {
-  position: relative;
-  width: 100%;
-  min-width: 0;
-  z-index: 5000;
-}
-
-.google-place-picker {
-  position: relative;
-  width: 100%;
-  min-width: 0;
-  z-index: 5000;
-}
-
-.google-place-picker > * {
-  width: 100%;
-}
-
-/*
-   * Google creates the actual autocomplete element.
-   * Keep it at full width.
-   */
-.google-place-picker gmp-place-autocomplete {
-  display: block;
-  width: 100%;
-}
-
-/* =========================================================
-     MIDDLE ROUTE STOPS
-     ========================================================= */
-
-.middle-cities-section {
-  position: relative;
-  margin-bottom: 12px;
-  padding: 12px;
-  border: 1px dashed rgba(255, 255, 255, 0.1);
-  border-radius: 10px;
-  background: rgba(7, 9, 14, 0.3);
-}
-
-.middle-city-add-btn {
-  width: 100%;
-  height: 36px;
-  margin-top: 8px;
-  padding: 0 1rem;
-  border: 1px solid rgba(59, 130, 246, 0.3);
-  border-radius: 8px;
-  background: rgba(59, 130, 246, 0.15);
-  color: #3b82f6;
-  font-size: 0.82rem;
-  font-weight: 600;
-  transition: all 0.15s ease;
-}
-
-.middle-city-add-btn:enabled {
-  cursor: pointer;
-}
-
-.middle-city-add-btn:enabled:hover {
-  background: rgba(59, 130, 246, 0.22);
-}
-
-.middle-city-add-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.middle-cities-list {
+.reg-submit {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 150px;
-  margin-top: 10px;
-  overflow-y: auto;
-}
-
-.middle-city-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  border-radius: 6px;
-  background: rgba(30, 41, 59, 0.6);
-  cursor: grab;
-}
-
-.middle-city-item:active {
-  cursor: grabbing;
-}
-
-.middle-city-remove-btn {
-  display: flex;
-  align-items: center;
-  padding: 2px;
-  border: none;
-  background: transparent;
-  color: #ef4444;
-  cursor: pointer;
-}
-
-.middle-cities-empty {
-  margin-top: 8px;
-  color: #475569;
-  font-size: 0.75rem;
+  gap: 8px;
   text-align: center;
 }
 
-/* =========================================================
-     REGISTER BUTTON
-     ========================================================= */
+@media (max-width: 480px) {
+  .owner-panel {
+    padding: 16px 16px 32px;
+  }
 
-.register-submit-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  margin-top: 4px;
-  padding: 0.8rem;
-  border: none;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #2563eb, #0891b2);
-  color: #fff;
-  font-size: 0.9rem;
-  font-weight: 700;
-  transition: opacity 0.2s, transform 0.2s;
-}
-
-.register-submit-btn:enabled {
-  cursor: pointer;
-}
-
-.register-submit-btn:enabled:hover {
-  transform: translateY(-1px);
-}
-
-.register-submit-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* =========================================================
-     ERROR MESSAGE
-     ========================================================= */
-
-.owner-gps-error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-  padding: 0.6rem 0.9rem;
-  border: 1px solid rgba(239, 68, 68, 0.2);
-  border-radius: 8px;
-  background: rgba(239, 68, 68, 0.08);
-  color: #fca5a5;
-  font-size: 0.78rem;
-}
-
-/* =========================================================
-     REGISTERED BUS CARD
-     ========================================================= */
-
-.owner-bus-card-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 1rem;
-}
-
-.owner-bus-icon-container {
-  padding: 0.6rem;
-  border-radius: 10px;
-}
-
-.owner-bus-icon-container.live {
-  background: rgba(16, 185, 129, 0.12);
-}
-
-.owner-bus-icon-container.idle {
-  background: rgba(245, 158, 11, 0.12);
-}
-
-.owner-bus-card-title {
-  font-size: 1rem;
-  font-weight: 700;
-}
-
-.owner-bus-card-id {
-  color: #475569;
-  font-family: monospace;
-  font-size: 0.7rem;
-}
-
-.owner-bus-status-tag {
-  margin-left: auto;
-  padding: 3px 10px;
-  border-radius: 99px;
-  font-size: 0.7rem;
-  font-weight: 600;
-}
-
-.owner-bus-status-tag.live {
-  border: 1px solid rgba(16, 185, 129, 0.25);
-  background: rgba(16, 185, 129, 0.12);
-  color: #10b981;
-}
-
-.owner-bus-status-tag.idle {
-  border: 1px solid rgba(245, 158, 11, 0.25);
-  background: rgba(245, 158, 11, 0.12);
-  color: #f59e0b;
-}
-
-.owner-bus-details-table {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 1rem;
-  padding: 0.9rem 1rem;
-  border: 1px solid rgba(255, 255, 255, 0.04);
-  border-radius: 10px;
-  background: rgba(7, 9, 14, 0.5);
-}
-
-.owner-bus-detail-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 0.83rem;
-}
-
-.owner-bus-detail-label {
-  color: #64748b;
-}
-
-.owner-bus-detail-val {
-  max-width: 55%;
-  color: #f8fafc;
-  font-weight: 600;
-  text-align: right;
-}
-
-/* =========================================================
-     LOCATION SHARING
-     ========================================================= */
-
-.owner-toggle-sharing-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: 100%;
-  margin-bottom: 10px;
-  padding: 0.75rem;
-  border-radius: 9px;
-  font-size: 0.88rem;
-  font-weight: 600;
-  transition: all 0.2s ease;
-}
-
-.owner-toggle-sharing-btn.stop {
-  border: 1px solid rgba(245, 158, 11, 0.3);
-  background: rgba(245, 158, 11, 0.08);
-  color: #f59e0b;
-}
-
-.owner-toggle-sharing-btn.start {
-  border: 1px solid rgba(16, 185, 129, 0.3);
-  background: rgba(16, 185, 129, 0.08);
-  color: #10b981;
-}
-
-.owner-delete-trigger-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: none;
-  background: transparent;
-  color: #ef4444;
-  font-size: 0.75rem;
-  cursor: pointer;
-  opacity: 0.7;
-  text-decoration: underline;
-  transition: opacity 0.15s ease;
-}
-
-.owner-delete-trigger-btn:hover {
-  opacity: 1;
-}
-
-/* =========================================================
-     MODAL
-     ========================================================= */
-
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-  background: rgba(2, 6, 23, 0.85);
-  backdrop-filter: blur(6px);
-}
-
-.modal-content-card {
-  width: 100%;
-  max-width: 400px;
-  padding: 1.5rem;
-  border: 1px solid rgba(239, 68, 68, 0.25);
-  border-radius: 14px;
-  background: #0f172a;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
-}
-
-.modal-header-danger {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 0.9rem;
-  color: #ef4444;
-}
-
-.modal-title {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 700;
-}
-
-.modal-body-text {
-  margin: 0 0 1.25rem;
-  color: #94a3b8;
-  font-size: 0.84rem;
-  line-height: 1.5;
-}
-
-.modal-actions-row {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.modal-cancel-btn {
-  padding: 0.5rem 1rem;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.05);
-  color: #94a3b8;
-  font-size: 0.82rem;
-  cursor: pointer;
-}
-
-.modal-confirm-delete-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0.5rem 1.1rem;
-  border: none;
-  border-radius: 6px;
-  background: #ef4444;
-  color: #fff;
-  font-size: 0.82rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-/* =========================================================
-   DIRECTION & NEXT TRIP CONTROLS
-   ========================================================= */
-
-.owner-direction-card {
-  margin-top: 1rem;
-  padding: 1rem;
-  border: 1px solid rgba(59, 130, 246, 0.25);
-  border-radius: 10px;
-  background: rgba(15, 23, 42, 0.6);
-}
-
-.owner-direction-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 0.6rem;
-}
-
-.owner-direction-title {
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #94a3b8;
-  font-weight: 600;
-}
-
-.owner-direction-display {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: #38bdf8;
-  margin-bottom: 0.75rem;
-}
-
-.owner-switch-dir-btn {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 0.55rem;
-  border: 1px solid rgba(56, 189, 248, 0.3);
-  border-radius: 8px;
-  background: rgba(56, 189, 248, 0.08);
-  color: #38bdf8;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.owner-switch-dir-btn:hover {
-  background: rgba(56, 189, 248, 0.16);
-  border-color: rgba(56, 189, 248, 0.5);
-}
-
-.owner-next-trip-card {
-  margin-top: 1rem;
-  padding: 1rem;
-  border: 1px solid rgba(245, 158, 11, 0.25);
-  border-radius: 10px;
-  background: rgba(15, 23, 42, 0.6);
-}
-
-.owner-next-trip-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: #f59e0b;
-  margin-bottom: 0.6rem;
-}
-
-.owner-next-trip-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.3);
-  color: #fbbf24;
-  font-size: 0.75rem;
-  font-weight: 600;
-  margin-bottom: 0.75rem;
-}
-
-.owner-next-trip-inputs {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.owner-quick-times {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.owner-quick-time-btn {
-  padding: 4px 9px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.05);
-  color: #cbd5e1;
-  font-size: 0.75rem;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.owner-quick-time-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-}
-
-.owner-time-input-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.owner-time-picker {
-  flex: 1;
-  padding: 0.45rem 0.7rem;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-  background: #0b1120;
-  color: #fff;
-  font-size: 0.82rem;
-  outline: none;
-}
-
-.owner-save-next-trip-btn {
-  padding: 0.45rem 1rem;
-  border: none;
-  border-radius: 6px;
-  background: #f59e0b;
-  color: #000;
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: opacity 0.2s;
-}
-
-.owner-save-next-trip-btn:hover {
-  opacity: 0.9;
-}
-
-/* =========================================================
-     RESPONSIVE
-     ========================================================= */
-
-/* ---------- Stacked layout: below side-by-side breakpoint ---------- */
-@media (max-width: 900px) {
-  .location-input-row {
+  .reg-grid {
     grid-template-columns: 1fr;
-  }
-
-  .register-grid-2col {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* ---------- Large phones ---------- */
-@media (max-width: 600px) {
-  .owner-panel-container {
-    padding: 10px;
-  }
-
-  .owner-card-panel {
-    padding: 12px;
-  }
-
-  /* User header: stack info and sign-out vertically on very small widths */
-  .owner-user-header {
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: flex-start;
-  }
-
-  .owner-signout-btn {
-    font-size: 0.72rem;
-    padding: 0.38rem 0.6rem;
-  }
-
-  .owner-bus-card-header {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  /* Status tag beside title may overflow – push below */
-  .owner-bus-status-tag {
-    margin-left: 0;
-  }
-
-  .owner-bus-detail-row {
-    font-size: 0.78rem;
-    gap: 6px;
-  }
-
-  .owner-bus-detail-val {
-    max-width: 65%;
-    word-break: break-word;
-  }
-
-  /* Direction display: allow city names to wrap */
-  .owner-direction-display {
-    font-size: 0.82rem;
-    flex-wrap: wrap;
-    gap: 4px;
-    word-break: break-word;
-  }
-
-  /* Switch direction button: smaller text so long city names fit */
-  .owner-switch-dir-btn {
-    font-size: 0.73rem;
-    padding: 0.48rem 0.5rem;
-  }
-
-  .owner-next-trip-card,
-  .owner-direction-card {
-    padding: 0.75rem;
-  }
-
-  .middle-cities-section {
-    padding: 10px;
-  }
-
-  .middle-cities-list {
-    max-height: 130px;
-  }
-
-  .owner-toggle-sharing-btn {
-    font-size: 0.82rem;
-    padding: 0.65rem;
-  }
-
-  .register-submit-btn {
-    font-size: 0.84rem;
-    padding: 0.7rem;
-  }
-}
-
-/* ---------- Small phones ---------- */
-@media (max-width: 400px) {
-  .owner-panel-container {
-    padding: 8px;
-  }
-
-  .owner-card-panel {
-    padding: 10px;
-  }
-
-  .owner-user-name {
-    font-size: 1rem;
-  }
-
-  .owner-bus-card-title {
-    font-size: 0.9rem;
-  }
-
-  .owner-bus-detail-row {
-    font-size: 0.74rem;
-  }
-
-  .owner-bus-detail-val {
-    max-width: 70%;
-  }
-
-  .owner-direction-display {
-    font-size: 0.78rem;
-  }
-
-  .owner-switch-dir-btn {
-    font-size: 0.7rem;
-  }
-
-  .owner-quick-time-btn {
-    font-size: 0.68rem;
-    padding: 3px 7px;
-  }
-
-  .middle-cities-section {
-    padding: 8px;
-  }
-
-  .middle-cities-list {
-    max-height: 100px;
-  }
-}
-
-/* ---------- Short viewport (landscape phones / small laptops) ---------- */
-@media (max-height: 800px) and (min-width: 769px) {
-  .owner-panel-container {
-    padding: 10px;
-  }
-
-  .owner-card-panel {
-    padding: 12px;
-  }
-
-  .register-form-header {
-    margin-bottom: 8px;
-  }
-
-  .location-section,
-  .middle-cities-section {
-    margin-bottom: 8px;
-  }
-
-  .middle-cities-section {
-    padding: 8px;
-  }
-
-  .middle-cities-list {
-    max-height: 110px;
-  }
-}
-
-/* ---------- Short viewport on small screens ---------- */
-@media (max-height: 700px) and (max-width: 768px) {
-  .owner-panel-container {
-    padding: 8px;
-  }
-
-  .owner-card-panel {
-    padding: 10px;
-  }
-
-  .owner-bus-details-table {
-    padding: 0.6rem 0.75rem;
-    gap: 6px;
-    margin-bottom: 0.6rem;
-  }
-
-  .owner-next-trip-card,
-  .owner-direction-card {
-    margin-top: 0.6rem;
-    padding: 0.6rem;
-  }
-
-  .middle-cities-list {
-    max-height: 80px;
-  }
-}
-
-/* =========================================================
-     ANIMATIONS
-     ========================================================= */
-
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes spin-center {
-  from {
-    transform: translateY(-50%) rotate(0deg);
-  }
-
-  to {
-    transform: translateY(-50%) rotate(360deg);
   }
 }

@@ -10,3 +10,6 @@ Backend: Spring Boot
 Frontend: React
 Database: PostgreSQL
 Authentication: Firebase
+
+Data
+Expressway geometry (backend/src/main/resources/expressways.json) is from OpenStreetMap, © OpenStreetMap contributors, available under the ODbL. Refresh it with: node backend/scripts/fetch-expressways.mjs

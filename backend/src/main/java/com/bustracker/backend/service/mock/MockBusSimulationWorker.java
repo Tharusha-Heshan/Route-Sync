@@ -104,41 +104,11 @@ public class MockBusSimulationWorker {
     }
 
     private synchronized void initializeMockBuses() {
-        for (String busId : MOCK_BUS_IDS) {
-            var busOpt = busRepository.findById(busId);
-            if (busOpt.isEmpty()) {
-                continue;
+        List<Bus> allBuses = busRepository.findAll();
+        for (Bus bus : allBuses) {
+            if (bus.getId() != null && bus.getId().startsWith("MOCK-BUS-")) {
+                registerMockBusInSimulation(bus);
             }
-
-            Bus bus = busOpt.get();
-            if (!bus.isActive()) {
-                continue;
-            }
-
-            List<LatLng> decodedPath = PolylineDecoder.decode(bus.getRoutePolyline());
-            if (decodedPath.isEmpty()) {
-                continue;
-            }
-
-            // Stagger initial positions so buses don't all start at point 0
-            int startIndex = 0;
-            if ("MOCK-BUS-176".equals(busId)) {
-                startIndex = decodedPath.size() / 3;
-            } else if ("MOCK-BUS-154".equals(busId)) {
-                startIndex = (decodedPath.size() * 2) / 3;
-            }
-
-            double initialSpeed = 35.0 + (Math.random() * 15.0); // 35-50 km/h
-            mockStates.put(busId, new MockBusState(busId, decodedPath, startIndex, true, initialSpeed));
-
-            String ownerUid = bus.getOwner() != null ? bus.getOwner().getFirebaseUid() : "mock-system";
-            simulationService.registerLiveBus(bus, ownerUid);
-
-            LatLng initialPoint = decodedPath.get(startIndex);
-            simulationService.updateLiveBusLocation(busId, initialPoint.latitude(), initialPoint.longitude(), initialSpeed, 0);
-
-            log.info("Initialized mock bus [{}] at index {}/{} on route {}",
-                    bus.getPlateNumber(), startIndex, decodedPath.size(), bus.getRouteNumber());
         }
 
         if (!mockStates.isEmpty()) {
@@ -147,15 +117,46 @@ public class MockBusSimulationWorker {
         }
     }
 
-    private void updateBusDirection(String busId, String direction) {
-        try {
-            busRepository.findById(busId).ifPresent(bus -> {
-                bus.setTravelDirection(direction);
-                busRepository.save(bus);
-            });
-        } catch (Exception e) {
-            log.warn("Failed to persist travel direction flip for {}: {}", busId, e.getMessage());
+    public synchronized void registerMockBusInSimulation(Bus bus) {
+        if (bus == null || !bus.isActive()) {
+            return;
         }
+
+        List<LatLng> decodedPath = PolylineDecoder.decode(bus.getRoutePolyline());
+        if (decodedPath.isEmpty()) {
+            return;
+        }
+
+        int startIndex = 0;
+        if (decodedPath.size() > 5) {
+            startIndex = Math.abs(bus.getId().hashCode()) % decodedPath.size();
+        }
+
+        double initialSpeed = 35.0 + (Math.random() * 15.0); // 35-50 km/h
+        boolean isForward = !"REVERSE".equalsIgnoreCase(bus.getTravelDirection());
+        mockStates.put(bus.getId(), new MockBusState(bus.getId(), decodedPath, startIndex, isForward, initialSpeed));
+
+        String ownerUid = bus.getOwner() != null ? bus.getOwner().getFirebaseUid() : "mock-system";
+        simulationService.registerLiveBus(bus, ownerUid);
+
+        LatLng initialPoint = decodedPath.get(startIndex);
+        simulationService.updateLiveBusLocation(bus.getId(), initialPoint.latitude(), initialPoint.longitude(), initialSpeed, 0);
+
+        log.info("Registered & driving mock bus [{}] at index {}/{} on route {}",
+                bus.getPlateNumber(), startIndex, decodedPath.size(), bus.getRouteNumber());
+    }
+
+    public synchronized void unregisterMockBus(String busId) {
+        if (busId == null) return;
+        mockStates.remove(busId);
+        simulationService.removeBus(busId);
+        log.info("Unregistered mock bus [{}] from simulation", busId);
+    }
+
+    private void updateBusDirection(String busId, String direction) {
+        // Direction is transient simulation state - no need to persist it.
+        // Persisting caused a race where a tick could re-save a just-deleted bus.
+        log.trace("Bus [{}] direction flipped to {}", busId, direction);
     }
 
     public boolean isSimulationEnabled() {

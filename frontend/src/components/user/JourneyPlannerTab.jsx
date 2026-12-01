@@ -1,16 +1,63 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   LocateFixed,
   MapPin,
-  ArrowLeftRight,
-  Bus,
+  Circle,
+  ArrowUpDown,
   Footprints,
-  Navigation,
-  Sparkles,
+  ChevronDown,
+  ChevronRight,
   X,
-  Compass,
+  Route,
 } from "lucide-react";
 import NominatimPlacePicker from "../common/NominatimPlacePicker";
+
+const SORT_OPTIONS = [
+  { value: "RECOMMENDED", label: "Recommended" },
+  { value: "FASTEST", label: "Fastest" },
+  { value: "MIN_TRANSFERS", label: "Fewest transfers" },
+  { value: "MIN_WALK", label: "Least walking" },
+];
+
+function formatDistance(meters) {
+  const m = Number(meters) || 0;
+  return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+}
+
+function transferLabel(n) {
+  if (n === 0) return "Direct";
+  return n === 1 ? "1 transfer" : `${n} transfers`;
+}
+
+function LocationRow({ id, label, icon, value, onSelect, onClear, pinActive, onTogglePin, extra, placeholder }) {
+  return (
+    <div className="ui-field">
+      <div className="journey-field-head">
+        <label className="ui-label" htmlFor={id}>
+          {label}
+        </label>
+        <div className="journey-field-actions">
+          {extra}
+          <button
+            type="button"
+            onClick={onTogglePin}
+            className={`ui-btn ui-btn--ghost ui-btn--sm ${pinActive ? "is-active" : ""}`}
+            aria-pressed={pinActive}
+          >
+            <MapPin size={14} />
+            {pinActive ? "Click the map" : "Pin on map"}
+          </button>
+          {value && (
+            <button type="button" onClick={onClear} className="ui-icon-btn" aria-label={`Clear ${label.toLowerCase()}`}>
+              <X size={16} />
+            </button>
+          )}
+        </div>
+      </div>
+      <NominatimPlacePicker value={value} placeholder={placeholder} icon={icon} ariaLabel={label} onSelect={onSelect} />
+    </div>
+  );
+}
 
 export default function JourneyPlannerTab({
   pickupLocation,
@@ -22,246 +69,239 @@ export default function JourneyPlannerTab({
   handleClearJourney,
   pinPickerMode,
   setPinPickerMode,
-  directRoutes = [],
-  directRoutesLoading = false,
-  directRoutesError = null,
-  selectedDirectRoute = null,
-  handleSelectDirectRoute,
+  journeyPlans = [],
+  journeyLoading = false,
+  journeyError = null,
+  selectedJourneyPlan = null,
+  handleSelectJourneyPlan,
+  sortBy = "RECOMMENDED",
+  setSortBy,
 }) {
-  return (
-    <>
-      <div className="user-route-section-title">Smart Journey Matcher</div>
-      <div className="user-route-section-subtitle">
-        Pick your pickup and drop-off points to find the best direct bus routes.
-      </div>
+  const [expandedPlanId, setExpandedPlanId] = useState(null);
 
-      {/* 1. PICKUP LOCATION */}
-      <div className="user-route-location-section">
-        <label style={{ display: "flex", alignItems: "center", gap: 6, color: "#10b981", fontWeight: 700 }}>
-          <MapPin size={14} color="#10b981" />
-          Pickup Location
-        </label>
-        <NominatimPlacePicker
+  const toggleExpand = (e, planId) => {
+    e.stopPropagation();
+    setExpandedPlanId((prev) => (prev === planId ? null : planId));
+  };
+
+  const hasBothEnds = Boolean(pickupLocation && dropoffLocation);
+
+  return (
+    <div className="planner-view">
+      <div className="planner-fields journey-fields">
+        <LocationRow
+          id="journey-from"
+          label="From"
+          icon={Circle}
+          placeholder="Search a stop or place"
           value={pickupLocation}
-          placeholder="Search pickup point or bus stop..."
           onSelect={(location) => {
             setPickupLocation(location);
             setPinPickerMode(null);
           }}
+          onClear={() => setPickupLocation(null)}
+          pinActive={pinPickerMode === "pickup"}
+          onTogglePin={() => setPinPickerMode((prev) => (prev === "pickup" ? null : "pickup"))}
+          extra={
+            <button type="button" onClick={handleUseCurrentLocation} className="ui-btn ui-btn--ghost ui-btn--sm">
+              <LocateFixed size={14} />
+              Me
+            </button>
+          }
         />
 
-        <div className="user-location-actions-row">
-          <button
-            type="button"
-            onClick={() =>
-              setPinPickerMode((prev) => (prev === "pickup" ? null : "pickup"))
-            }
-            className={`user-pin-picker-btn ${pinPickerMode === "pickup" ? "active" : ""}`}
-            title="Click anywhere on the map to drop a pickup pin"
-          >
-            <MapPin size={13} />
-            {pinPickerMode === "pickup" ? "Click Map..." : "Pin on Map"}
-          </button>
+        <button
+          type="button"
+          onClick={handleSwap}
+          className="ui-icon-btn journey-swap"
+          aria-label="Swap from and to"
+          title="Swap from and to"
+        >
+          <ArrowUpDown size={16} />
+        </button>
 
-          <button
-            type="button"
-            onClick={handleUseCurrentLocation}
-            className="user-current-location-btn"
-          >
-            <LocateFixed size={13} />
-            My Location
-          </button>
-
-          {pickupLocation && (
-            <button
-              type="button"
-              onClick={() => setPickupLocation(null)}
-              className="user-current-location-btn"
-              style={{ color: "#ef4444", borderColor: "rgba(239, 68, 68, 0.3)" }}
-              title="Clear pickup location"
-            >
-              <X size={13} />
-              Clear
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* SWAP BUTTON */}
-      <button
-        type="button"
-        onClick={handleSwap}
-        className="user-swap-btn"
-        title="Swap pickup and drop-off locations"
-      >
-        <ArrowLeftRight size={14} />
-        Swap Locations
-      </button>
-
-      {/* 2. DROP-OFF LOCATION */}
-      <div className="user-route-location-section">
-        <label style={{ display: "flex", alignItems: "center", gap: 6, color: "#ef4444", fontWeight: 700 }}>
-          <Navigation size={14} color="#ef4444" />
-          Drop-off Location
-        </label>
-        <NominatimPlacePicker
+        <LocationRow
+          id="journey-to"
+          label="To"
+          icon={MapPin}
+          placeholder="Search a stop or place"
           value={dropoffLocation}
-          placeholder="Search destination or drop-off point..."
           onSelect={(location) => {
             setDropoffLocation(location);
             setPinPickerMode(null);
           }}
+          onClear={() => setDropoffLocation(null)}
+          pinActive={pinPickerMode === "dropoff"}
+          onTogglePin={() => setPinPickerMode((prev) => (prev === "dropoff" ? null : "dropoff"))}
         />
-
-        <div className="user-location-actions-row">
-          <button
-            type="button"
-            onClick={() =>
-              setPinPickerMode((prev) => (prev === "dropoff" ? null : "dropoff"))
-            }
-            className={`user-pin-picker-btn ${pinPickerMode === "dropoff" ? "active" : ""}`}
-            title="Click anywhere on the map to drop a drop-off pin"
-          >
-            <MapPin size={13} />
-            {pinPickerMode === "dropoff" ? "Click Map..." : "Pin on Map"}
-          </button>
-
-          {dropoffLocation && (
-            <button
-              type="button"
-              onClick={() => setDropoffLocation(null)}
-              className="user-current-location-btn"
-              style={{ color: "#ef4444", borderColor: "rgba(239, 68, 68, 0.3)" }}
-              title="Clear drop-off location"
-            >
-              <X size={13} />
-              Clear
-            </button>
-          )}
-        </div>
       </div>
 
-      {/* LOADING INDICATOR */}
-      {directRoutesLoading && (
-        <div className="user-route-loading" style={{ marginTop: 12 }}>
-          Finding the best bus routes with H3 index...
+      {!hasBothEnds && !journeyLoading && (
+        <div className="ui-empty">
+          <Route size={24} />
+          <strong>Plan a trip across routes</strong>
+          <span>Set where you start and where you are going. Trips can include walking and changing buses</span>
         </div>
       )}
 
-      {/* ERROR MESSAGE */}
-      {directRoutesError && (
-        <div className="user-route-error" style={{ marginTop: 12 }}>
-          {directRoutesError}
+      {journeyLoading && (
+        <div className="ui-loading">
+          <span className="ui-spinner" />
+          Finding connections
         </div>
       )}
 
-      {/* 3. MATCHED DIRECT BUS ROUTES */}
-      {!directRoutesLoading && directRoutes.length > 0 && (
-        <div className="direct-routes-container">
-          <div className="direct-routes-header">
-            <span>Direct Routes Available ({directRoutes.length})</span>
-            <span style={{ fontSize: "0.68rem", color: "#64748b" }}>Ranked by walk</span>
-          </div>
+      {journeyError && <div className="ui-notice ui-notice--error">{journeyError}</div>}
 
-          {directRoutes.map((option, index) => {
-            const isSelected = selectedDirectRoute?.busId === option.busId;
-            const isBest = index === 0;
+      {!journeyLoading && journeyPlans.length > 0 && (
+        <section className="planner-results" aria-label="Journey options">
+          <header className="planner-results-header">
+            <span className="ui-section-title">
+              {journeyPlans.length === 1 ? "1 option" : `${journeyPlans.length} options`}
+            </span>
+            {handleClearJourney && (
+              <button type="button" onClick={handleClearJourney} className="ui-btn ui-btn--ghost ui-btn--sm">
+                Clear
+              </button>
+            )}
+          </header>
 
-            return (
-              <div
-                key={option.busId}
-                onClick={() => handleSelectDirectRoute(option)}
-                className={`direct-route-card ${isSelected ? "selected" : ""}`}
+          <div className="ui-chips" role="group" aria-label="Sort options">
+            {SORT_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className="ui-chip"
+                aria-pressed={sortBy === opt.value}
+                onClick={() => setSortBy && setSortBy(opt.value)}
               >
-                <div className="direct-route-card-top">
-                  <div className="direct-route-badge-row">
-                    <span
-                      className="direct-route-number-badge"
-                      style={{ background: option.color || "#3b82f6" }}
-                    >
-                      Route {option.routeNumber}
-                    </span>
+                {opt.label}
+              </button>
+            ))}
+          </div>
 
-                    {isBest && (
-                      <span className="direct-route-best-pill">
-                        <Sparkles size={10} />
-                        Best Option
-                      </span>
+          <ul className="plan-list">
+            {journeyPlans.map((plan, index) => {
+              const isSelected = selectedJourneyPlan?.id === plan.id;
+              const isExpanded = expandedPlanId === plan.id || isSelected;
+              const busLegs = (plan.legs || []).filter((l) => l.legType !== "WALK");
+
+              return (
+                <li key={plan.id || index}>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleSelectJourneyPlan(plan)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSelectJourneyPlan(plan);
+                      }
+                    }}
+                    className={`plan-card ${isSelected ? "is-selected" : ""}`}
+                    aria-pressed={isSelected}
+                  >
+                    <div className="plan-card-top">
+                      <div className="plan-plates">
+                        {busLegs.length > 0 ? (
+                          busLegs.map((leg, i) => (
+                            <React.Fragment key={i}>
+                              {i > 0 && <ChevronRight size={14} className="plan-plates-sep" />}
+                              <span className="ui-plate">{leg.routeNumber}</span>
+                            </React.Fragment>
+                          ))
+                        ) : (
+                          <span className="ui-tag">Walk only</span>
+                        )}
+                      </div>
+                      <div className="plan-duration">
+                        <span className="ui-num">{plan.totalDurationMinutes}</span>
+                        <small>min</small>
+                      </div>
+                    </div>
+
+                    <div className="plan-meta">
+                      <span>{transferLabel(plan.transfers)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="ui-num">{formatDistance(plan.totalWalkMeters)} walk</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="ui-num">{plan.totalTransitKm} km by bus</span>
+                    </div>
+
+                    {(index === 0 || plan.hasLiveBus) && (
+                      <div className="plan-tags">
+                        {index === 0 && <span className="ui-tag">Best match</span>}
+                        {plan.hasLiveBus && (
+                          <span className="ui-tag ui-tag--accent">
+                            <span className="ui-dot ui-dot--live" />
+                            Bus live now
+                          </span>
+                        )}
+                      </div>
                     )}
 
-                    {option.hasLiveBus && (
-                      <span className="direct-route-live-pill">
-                        <span className="live-pulse-dot" />
-                        Live Bus
-                      </span>
+                    {plan.summary && <p className="plan-summary">{plan.summary}</p>}
+
+                    {isExpanded && plan.legs && plan.legs.length > 0 && (
+                      <ol className="plan-timeline">
+                        {plan.legs.map((leg, legIdx) => {
+                          const isWalk = leg.legType === "WALK";
+                          return (
+                            <li key={legIdx} className={`plan-step ${isWalk ? "is-walk" : "is-bus"}`}>
+                              <span className="plan-step-rail" aria-hidden="true" />
+                              {isWalk ? (
+                                <div className="plan-step-body">
+                                  <span className="plan-step-title">
+                                    <Footprints size={14} />
+                                    Walk <span className="ui-num">{formatDistance(leg.distanceMeters)}</span>
+                                  </span>
+                                  <span className="plan-step-sub">to {leg.toName || "the next stop"}</span>
+                                </div>
+                              ) : (
+                                <div className="plan-step-body">
+                                  <span className="plan-step-title">
+                                    <span className="ui-plate ui-plate--sm">{leg.routeNumber}</span>
+                                    Board at {leg.fromName}
+                                    {leg.hasLiveBus && <span className="ui-dot ui-dot--live" title="Bus is live" />}
+                                  </span>
+                                  <span className="plan-step-sub">
+                                    Ride <span className="ui-num">{leg.durationMinutes} min</span> ·{" "}
+                                    <span className="ui-num">{formatDistance(leg.distanceMeters)}</span>, get off at{" "}
+                                    {leg.toName}
+                                  </span>
+                                </div>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    )}
+
+                    {!isSelected && plan.legs && plan.legs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => toggleExpand(e, plan.id)}
+                        className="plan-expand"
+                        aria-expanded={isExpanded}
+                      >
+                        {isExpanded ? "Hide steps" : "Show steps"}
+                        <ChevronDown size={14} className={isExpanded ? "is-flipped" : ""} />
+                      </button>
                     )}
                   </div>
-                </div>
-
-                <div className="direct-route-title">
-                  {option.originCity} ➔ {option.destinationCity}
-                </div>
-
-                {/* TIMELINE */}
-                <div className="direct-route-timeline">
-                  <div className="timeline-step">
-                    <span className="timeline-dot walk" />
-                    <span>
-                      Walk <strong>~{option.pickupWalkMeters}m</strong> to {option.boardStopName}
-                    </span>
-                  </div>
-
-                  <div className="timeline-step">
-                    <span className="timeline-dot bus" />
-                    <span>
-                      Ride <strong>Route {option.routeNumber}</strong>
-                      {option.rideDistanceKm > 0 ? (
-                        <> (~{option.rideDistanceKm} km)</>
-                      ) : (
-                        <> ({option.totalRideStops} zones)</>
-                      )}
-                    </span>
-                  </div>
-
-                  <div className="timeline-step">
-                    <span className="timeline-dot dest" />
-                    <span>
-                      Alight at {option.alightStopName} • Walk <strong>~{option.dropoffWalkMeters}m</strong> to destination
-                    </span>
-                  </div>
-                </div>
-
-                <div className="direct-route-footer">
-                  <span>
-                    Total Walking: <strong>{option.totalWalkMeters}m</strong>
-                  </span>
-                  <span style={{ color: "#3b82f6", fontWeight: 600 }}>
-                    {isSelected ? "Route Displayed ✓" : "Click to view route ➔"}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
-      {/* EMPTY RESULTS STATE */}
-      {!directRoutesLoading &&
-        pickupLocation &&
-        dropoffLocation &&
-        directRoutes.length === 0 && (
-          <div
-            className="user-waypoints-empty"
-            style={{ marginTop: 14, padding: 14, background: "rgba(239, 68, 68, 0.05)", borderColor: "rgba(239, 68, 68, 0.2)" }}
-          >
-            <div style={{ color: "#f87171", fontWeight: 700, marginBottom: 4 }}>
-              No direct bus found within ~600m walking distance.
-            </div>
-            <div style={{ color: "#94a3b8", fontSize: "0.72rem" }}>
-              These locations may require a transfer journey (coming in Phase 2!).
-            </div>
-          </div>
-        )}
-    </>
+      {!journeyLoading && !journeyError && hasBothEnds && journeyPlans.length === 0 && (
+        <div className="ui-empty">
+          <strong>No connection found</strong>
+          <span>Try a start or end point closer to a main road or bus stand</span>
+        </div>
+      )}
+    </div>
   );
 }

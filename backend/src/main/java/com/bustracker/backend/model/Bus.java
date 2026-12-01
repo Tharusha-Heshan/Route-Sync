@@ -117,4 +117,16 @@ public class Bus {
     )
     @JsonIgnore
     private Owner owner;
+
+    // Not stored. Filled in API responses: inclusive [start, end] indices into the stored route
+    // polyline where the bus cannot stop (expressways), and the polyline's point count.
+    @Transient
+    private List<int[]> noStopRanges;
+
+    @Transient
+    private Integer noStopPathPoints;
+
+    public boolean isMock() {
+        return this.id != null && this.id.startsWith("MOCK-BUS-");
+    }
 }

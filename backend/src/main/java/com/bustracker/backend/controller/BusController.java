@@ -84,6 +84,12 @@ public class BusController {
                         destination.trim()
                 );
 
+        // Tell the app where each bus cannot stop (expressway sections) along its stored route.
+        for (Bus bus : buses) {
+            bus.setNoStopRanges(transitGraphService.getNoStopRanges(bus.getId()));
+            bus.setNoStopPathPoints(transitGraphService.getRoutePointCount(bus.getId()));
+        }
+
         return ResponseEntity.ok(buses);
     }
 
@@ -463,6 +469,9 @@ public class BusController {
             if (bus.isActive()) {
                 simulationService.registerLiveBus(bus, ownerUid);
             }
+
+            // Invalidate and update node in transit graph
+            transitGraphService.addOrUpdateBusRoute(bus);
 
             return ResponseEntity.ok(Map.of(
                     "status", "direction_updated",

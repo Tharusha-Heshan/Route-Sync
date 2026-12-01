@@ -1,5 +1,160 @@
 import React from "react";
-import { Bus, MapPin, Navigation, X } from "lucide-react";
+import { Circle, MapPin, X, ArrowRight, BusFront, ChevronRight } from "lucide-react";
+import PassengerLocationField from "./PassengerLocationField";
+
+function getTripEnds(bus) {
+  const isLive = Boolean(bus.isLive);
+  const activeDirection = isLive
+    ? bus.travelDirection || "FORWARD"
+    : bus.nextTripDirection || bus.travelDirection || "FORWARD";
+  const isReverse = activeDirection === "REVERSE";
+
+  const origin = bus.originCity || bus.originLocation?.cityName || "Origin";
+  const destination = bus.destinationCity || bus.destinationLocation?.cityName || "Destination";
+
+  return isReverse
+    ? { from: destination, to: origin, isReverse }
+    : { from: origin, to: destination, isReverse };
+}
+
+function ArrivalStatus({ bus }) {
+  const isLive = Boolean(bus.isLive);
+  const isScheduled = !isLive && Boolean(bus.nextDepartureTime);
+  const p = bus.progress;
+
+  switch (p?.status) {
+    case "approaching":
+      return (
+        <span className="bus-row-eta">
+          <span className="ui-num">{p.etaMinutes}</span>
+          <small>min</small>
+        </span>
+      );
+    case "soon":
+      return (
+        <span className="ui-tag ui-tag--accent">
+          <span className="ui-num">{p.etaMinutes} min</span>
+        </span>
+      );
+    case "arriving":
+      return <span className="ui-tag ui-tag--accent">Arriving</span>;
+    case "passed":
+      return <span className="ui-status ui-muted">Passed your stop</span>;
+    case "not-on-route":
+      return <span className="ui-status ui-muted">Doesn't pass you</span>;
+    case "no-stop-here":
+      return <span className="ui-status ui-muted">Doesn't stop near you</span>;
+    case "off-route":
+      return <span className="ui-status ui-muted">Location unclear</span>;
+    default:
+      break;
+  }
+
+  if (isLive) {
+    return (
+      <span className="ui-status">
+        <span className="ui-dot ui-dot--live" />
+        Live
+      </span>
+    );
+  }
+  if (isScheduled) {
+    return (
+      <span className="ui-status">
+        <span className="ui-num">{bus.nextDepartureTime}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="ui-status ui-muted">
+      <span className="ui-dot ui-dot--off" />
+      Offline
+    </span>
+  );
+}
+
+function CityField({
+  id,
+  label,
+  icon: Icon,
+  placeholder,
+  query,
+  setQuery,
+  selected,
+  setSelected,
+  options,
+  showSuggestions,
+  setShowSuggestions,
+  onPick,
+}) {
+  return (
+    <div className="ui-field">
+      <label className="ui-label" htmlFor={id}>
+        {label}
+      </label>
+      <div className="ui-input-group user-city-dropdown-wrapper">
+        {React.createElement(Icon, { size: 16 })}
+        <input
+          id={id}
+          type="text"
+          value={query}
+          onChange={(e) => {
+            const val = e.target.value;
+            setQuery(val);
+            setSelected("");
+            setShowSuggestions(val.trim().length > 0);
+          }}
+          onFocus={() => {
+            if (query.trim().length > 0) setShowSuggestions(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" || e.key === "Enter") setShowSuggestions(false);
+          }}
+          placeholder={placeholder}
+          className="ui-input"
+          autoComplete="off"
+          role="combobox"
+          aria-expanded={showSuggestions}
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery("");
+              setSelected("");
+              setShowSuggestions(false);
+            }}
+            className="ui-icon-btn ui-input-trailing"
+            aria-label={`Clear ${label.toLowerCase()}`}
+          >
+            <X size={16} />
+          </button>
+        )}
+
+        {showSuggestions && query.trim().length > 0 && (
+          <div className="ui-menu" role="listbox">
+            {options.length > 0 ? (
+              options.map((location, index) => (
+                <button
+                  type="button"
+                  role="option"
+                  key={`${location}-${index}`}
+                  className={`ui-menu-item ${selected === location ? "is-active" : ""}`}
+                  onClick={() => onPick(location)}
+                >
+                  <MapPin size={16} />
+                  <span>{location}</span>
+                </button>
+              ))
+            ) : (
+              <div className="ui-menu-empty">No served city matches “{query}”</div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function BusSearchTab({
   busOriginQuery,
@@ -20,9 +175,19 @@ export default function BusSearchTab({
   handleSelectBusDestination,
   handleClearBusSearch,
   busSearchLoading,
+  busSearchError,
   displayBuses,
   selectedBus,
   handleSelectBus,
+  passengerLocation,
+  passengerLocationLoading,
+  passengerLocationError,
+  handleUsePassengerCurrentLocation,
+  handleClearPassengerLocation,
+  setPassengerLocation,
+  setPassengerLocationError,
+  pinPickerMode,
+  setPinPickerMode,
 }) {
   const isSearchActive =
     Boolean(selectedBusOrigin) ||
@@ -31,281 +196,130 @@ export default function BusSearchTab({
     Boolean(busDestinationQuery);
 
   return (
-    <>
-      <div className="user-route-section-title">Find a registered bus</div>
-      <div className="user-route-section-subtitle">
-        Select the starting and destination cities of a registered bus.
+    <div className="planner-view">
+      <div className="planner-fields">
+        <CityField
+          id="bus-from"
+          label="From"
+          icon={Circle}
+          placeholder="Starting city, e.g. Colombo"
+          query={busOriginQuery}
+          setQuery={setBusOriginQuery}
+          selected={selectedBusOrigin}
+          setSelected={setSelectedBusOrigin}
+          options={filteredBusOrigins}
+          showSuggestions={showBusOriginSuggestions}
+          setShowSuggestions={setShowBusOriginSuggestions}
+          onPick={handleSelectBusOrigin}
+        />
+        <CityField
+          id="bus-to"
+          label="To"
+          icon={MapPin}
+          placeholder="Destination city, e.g. Kandy"
+          query={busDestinationQuery}
+          setQuery={setBusDestinationQuery}
+          selected={selectedBusDestination}
+          setSelected={setSelectedBusDestination}
+          options={filteredBusDestinations}
+          showSuggestions={showBusDestinationSuggestions}
+          setShowSuggestions={setShowBusDestinationSuggestions}
+          onPick={handleSelectBusDestination}
+        />
+        <PassengerLocationField
+          passengerLocation={passengerLocation}
+          passengerLocationLoading={passengerLocationLoading}
+          passengerLocationError={passengerLocationError}
+          handleUsePassengerCurrentLocation={handleUsePassengerCurrentLocation}
+          handleClearPassengerLocation={handleClearPassengerLocation}
+          setPassengerLocation={setPassengerLocation}
+          setPassengerLocationError={setPassengerLocationError}
+          pinPickerMode={pinPickerMode}
+          setPinPickerMode={setPinPickerMode}
+        />
       </div>
 
-      {/* BUS ORIGIN */}
-      <div className="user-bus-search-field">
-        <label>Starting city</label>
-        <div className="user-city-dropdown-wrapper">
-          <div className="user-city-input-box">
-            <MapPin size={15} color="#3b82f6" />
-            <input
-              type="text"
-              value={busOriginQuery}
-              onChange={(e) => {
-                const val = e.target.value;
-                setBusOriginQuery(val);
-                setSelectedBusOrigin("");
-                setShowBusOriginSuggestions(val.trim().length > 0);
-              }}
-              onFocus={() => {
-                if (busOriginQuery.trim().length > 0) {
-                  setShowBusOriginSuggestions(true);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape" || e.key === "Enter") {
-                  setShowBusOriginSuggestions(false);
-                }
-              }}
-              placeholder="Type starting city... (e.g. Colombo)"
-              className="user-city-input"
-              autoComplete="off"
-            />
-            {busOriginQuery && (
-              <button
-                type="button"
-                onClick={() => {
-                  setBusOriginQuery("");
-                  setSelectedBusOrigin("");
-                  setShowBusOriginSuggestions(false);
-                }}
-                className="user-input-clear-btn"
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
-
-          {showBusOriginSuggestions && busOriginQuery.trim().length > 0 && (
-            <div className="user-dropdown-menu">
-              {filteredBusOrigins.length > 0 ? (
-                filteredBusOrigins.map((location, index) => (
-                  <button
-                    type="button"
-                    key={`${location}-${index}`}
-                    className={`user-dropdown-item ${
-                      selectedBusOrigin === location ? "active" : ""
-                    }`}
-                    onClick={() => handleSelectBusOrigin(location)}
-                  >
-                    <MapPin size={14} color="#3b82f6" />
-                    <span>{location}</span>
-                  </button>
-                ))
-              ) : (
-                <div className="user-dropdown-empty">
-                  No cities matching &quot;{busOriginQuery}&quot;
-                </div>
-              )}
-            </div>
-          )}
+      {!isSearchActive && (
+        <div className="ui-empty">
+          <BusFront size={24} />
+          <strong>Find buses on a route</strong>
+          <span>Pick where you start and where you are going to see every registered bus between them</span>
         </div>
-      </div>
-
-      {/* BUS DESTINATION */}
-      <div className="user-bus-search-field">
-        <label>Destination city</label>
-        <div className="user-city-dropdown-wrapper">
-          <div className="user-city-input-box">
-            <Navigation size={15} color="#ec4899" />
-            <input
-              type="text"
-              value={busDestinationQuery}
-              onChange={(e) => {
-                const val = e.target.value;
-                setBusDestinationQuery(val);
-                setSelectedBusDestination("");
-                setShowBusDestinationSuggestions(val.trim().length > 0);
-              }}
-              onFocus={() => {
-                if (busDestinationQuery.trim().length > 0) {
-                  setShowBusDestinationSuggestions(true);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape" || e.key === "Enter") {
-                  setShowBusDestinationSuggestions(false);
-                }
-              }}
-              placeholder="Type destination city... (e.g. Kandy)"
-              className="user-city-input"
-              autoComplete="off"
-            />
-            {busDestinationQuery && (
-              <button
-                type="button"
-                onClick={() => {
-                  setBusDestinationQuery("");
-                  setSelectedBusDestination("");
-                  setShowBusDestinationSuggestions(false);
-                }}
-                className="user-input-clear-btn"
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
-
-          {showBusDestinationSuggestions && busDestinationQuery.trim().length > 0 && (
-            <div className="user-dropdown-menu">
-              {filteredBusDestinations.length > 0 ? (
-                filteredBusDestinations.map((location, index) => (
-                  <button
-                    type="button"
-                    key={`${location}-${index}`}
-                    className={`user-dropdown-item ${
-                      selectedBusDestination === location ? "active" : ""
-                    }`}
-                    onClick={() => handleSelectBusDestination(location)}
-                  >
-                    <Navigation size={14} color="#ec4899" />
-                    <span>{location}</span>
-                  </button>
-                ))
-              ) : (
-                <div className="user-dropdown-empty">
-                  No cities matching &quot;{busDestinationQuery}&quot;
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* SEARCH STATUS */}
-      {busSearchLoading && (
-        <div className="user-route-loading">Searching registered buses...</div>
       )}
 
-      {/* MATCHING BUSES LIST (ONLY SHOWN WHEN SEARCHED) */}
-      {isSearchActive && (
-        <div className="user-matching-buses">
-          <div className="user-route-section-title">
-            Matching buses ({displayBuses.length})
-          </div>
-          <div className="user-route-section-subtitle">
-            Select a bus to track its real-time GPS location and route.
-          </div>
+      {busSearchLoading && (
+        <div className="ui-loading">
+          <span className="ui-spinner" />
+          Searching buses
+        </div>
+      )}
+
+      {busSearchError && (
+        <div className="ui-notice ui-notice--error">{busSearchError}</div>
+      )}
+
+      {isSearchActive && !busSearchLoading && (
+        <section className="planner-results" aria-label="Matching buses">
+          <header className="planner-results-header">
+            <span className="ui-section-title">
+              {displayBuses.length === 1 ? "1 bus" : `${displayBuses.length} buses`}
+            </span>
+            <button type="button" onClick={handleClearBusSearch} className="ui-btn ui-btn--ghost ui-btn--sm">
+              Clear
+            </button>
+          </header>
+
+          {displayBuses.length > 0 && !passengerLocation && (
+            <p className="ui-hint">Set your stop to see when each bus reaches you</p>
+          )}
 
           {displayBuses.length > 0 ? (
-            displayBuses.map((bus) => {
-                  const isLive = Boolean(bus.isLive);
-                  const isScheduled = !isLive && Boolean(bus.nextDepartureTime);
-                  const activeDirection = isLive
-                    ? (bus.travelDirection || "FORWARD")
-                    : (bus.nextTripDirection || bus.travelDirection || "FORWARD");
-                  const isReverse = activeDirection === "REVERSE";
+            <ul className="bus-list">
+              {displayBuses.map((bus) => {
+                const isLive = Boolean(bus.isLive);
+                const isScheduled = !isLive && Boolean(bus.nextDepartureTime);
+                const { from, to, isReverse } = getTripEnds(bus);
 
-                  const originName = isReverse
-                    ? (bus.destinationCity || bus.destinationLocation?.cityName || "Destination")
-                    : (bus.originCity || bus.originLocation?.cityName || "Origin");
-
-                  const destName = isReverse
-                    ? (bus.originCity || bus.originLocation?.cityName || "Origin")
-                    : (bus.destinationCity || bus.destinationLocation?.cityName || "Destination");
-
-                  return (
+                return (
+                  <li key={bus.id}>
                     <button
                       type="button"
-                      key={bus.id}
-                      className={`user-matching-bus-card ${
-                        selectedBus?.id === bus.id ? "selected" : ""
-                      }`}
+                      className={`bus-row ${selectedBus?.id === bus.id ? "is-selected" : ""} ${bus.progress?.status === "passed" ? "is-passed" : ""}`}
                       onClick={() => handleSelectBus(bus)}
                     >
-                      <div className="user-matching-bus-header">
-                        <div className="user-matching-bus-number">
-                          <Bus size={15} color="#38bdf8" />
-                          {bus.plateNumber || bus.id}
-                        </div>
-                        <span
-                          className={`user-bus-status-label ${
-                            isLive ? "live" : isScheduled ? "scheduled" : ""
-                          }`}
-                          style={
-                            !isLive && isScheduled
-                              ? {
-                                  background: "rgba(245, 158, 11, 0.15)",
-                                  color: "#fbbf24",
-                                  borderColor: "rgba(245, 158, 11, 0.35)",
-                                }
-                              : undefined
-                          }
-                        >
-                          {isLive
-                            ? "● Live GPS"
-                            : isScheduled
-                            ? `🕒 Departs ${bus.nextDepartureTime}`
-                            : "Registered"}
+                      <span className={`ui-plate ${isLive ? "ui-plate--live" : ""}`}>
+                        {bus.routeNumber || "—"}
+                      </span>
+
+                      <span className="bus-row-body">
+                        <span className="bus-row-route">
+                          <span>{from}</span>
+                          <ArrowRight size={14} />
+                          <span>{to}</span>
                         </span>
-                      </div>
+                        <span className="bus-row-meta">
+                          <span className="ui-mono">{bus.plateNumber || bus.id}</span>
+                          {isScheduled && <span>{isReverse ? "Return trip" : "Outbound trip"}</span>}
+                        </span>
+                      </span>
 
-                      <div className="user-matching-bus-route">
-                        {originName}
-                        {" → "}
-                        {destName}
-                      </div>
-
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          marginTop: "4px",
-                        }}
-                      >
-                        <div className="user-matching-bus-route-number">
-                          Route {bus.routeNumber || "—"}
-                        </div>
-
-                        {isScheduled && (
-                          <span
-                            style={{
-                              fontSize: "0.68rem",
-                              fontWeight: 600,
-                              color: isReverse ? "#c084fc" : "#38bdf8",
-                              background: isReverse
-                                ? "rgba(192, 132, 252, 0.12)"
-                                : "rgba(56, 189, 248, 0.12)",
-                              border: `1px solid ${
-                                isReverse
-                                  ? "rgba(192, 132, 252, 0.25)"
-                                  : "rgba(56, 189, 248, 0.25)"
-                              }`,
-                              padding: "1px 6px",
-                              borderRadius: "999px",
-                            }}
-                          >
-                            {isReverse ? "Return Trip" : "Outbound Trip"}
-                          </span>
-                        )}
-                      </div>
+                      <span className="bus-row-status">
+                        <ArrivalStatus bus={bus} />
+                        <ChevronRight size={16} className="bus-row-chevron" />
+                      </span>
                     </button>
-                  );
-            })
+                  </li>
+                );
+              })}
+            </ul>
           ) : (
-            <div className="user-dropdown-empty" style={{ padding: "1rem", textAlign: "center" }}>
-              No active buses found matching your search.
+            <div className="ui-empty">
+              <strong>No buses on this route yet</strong>
+              <span>Try a nearby city, or plan a journey with a transfer instead</span>
             </div>
           )}
-        </div>
+        </section>
       )}
-
-      {isSearchActive && (
-        <button
-          type="button"
-          onClick={handleClearBusSearch}
-          className="user-clear-filter-btn"
-        >
-          <X size={12} />
-          Clear search
-        </button>
-      )}
-    </>
+    </div>
   );
 }

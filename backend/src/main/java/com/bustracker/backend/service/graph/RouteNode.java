@@ -23,4 +23,6 @@ public class RouteNode {
     private List<String> h3Cells;
     private List<com.bustracker.backend.service.mock.PolylineDecoder.LatLng> polylinePoints;
     private boolean active;
+    @Builder.Default
+    private String travelDirection = "FORWARD";
 }

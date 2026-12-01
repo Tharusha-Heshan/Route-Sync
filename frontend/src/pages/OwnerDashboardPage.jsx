@@ -1,24 +1,14 @@
 import React, { useState, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
 import OwnerDashboardPanel from "../components/owner/OwnerDashboardPanel";
 import BusMap from "../components/common/BusMap";
-import {
-  ArrowLeft,
-  Compass,
-  Navigation,
-  Clock,
-  Route,
-  RefreshCw,
-  Play,
-  Hexagon,
-} from "lucide-react";
+import { ChevronRight, Route as RouteIcon } from "lucide-react";
+import AppTopbar from "../components/common/AppTopbar";
+import { COLORS } from "../lib/theme";
 import { computeRoadRoute, decodePolyline } from "../lib/routeDirections";
 import { computeH3CellsForPath } from "../lib/h3Transit";
 import "./OwnerDashboardPage.css";
 
 export default function OwnerDashboardPage() {
-  const navigate = useNavigate();
-
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   const [pathData, setPathData] = useState({
@@ -136,7 +126,7 @@ export default function OwnerDashboardPage() {
             name: `${originCity || "Origin"} → ${
               destinationCity || "Destination"
             }`,
-            color: "#3b82f6",
+            color: COLORS.accent,
             path: storedPath,
             stopMarkers: fallbackMarkers,
           });
@@ -165,7 +155,7 @@ export default function OwnerDashboardPage() {
       setPreviewRoute({
         id: "preview-route",
         name: `${originCity || "Origin"} → ${destinationCity || "Destination"}`,
-        color: "#3b82f6",
+        color: COLORS.accent,
         path: result.path,
         stopMarkers: result.stopMarkers,
       });
@@ -184,7 +174,7 @@ export default function OwnerDashboardPage() {
       setPreviewRoute({
         id: "preview-route",
         name: `${originCity || "Origin"} → ${destinationCity || "Destination"}`,
-        color: "#3b82f6",
+        color: COLORS.accent,
         path: stopCoords.map((s) => ({
           latitude: s.latitude,
           longitude: s.longitude,
@@ -210,7 +200,7 @@ export default function OwnerDashboardPage() {
         ]
       : [];
 
-  // Compute yellow H3 hexagons along the preview route path (or fallback to stops)
+  // Compute H3 hexagons along the preview route path (or fallback to stops)
   const h3Hexagons = React.useMemo(() => {
     const points =
       previewRoute?.path && previewRoute.path.length > 0
@@ -219,50 +209,14 @@ export default function OwnerDashboardPage() {
     return computeH3CellsForPath(points, 9);
   }, [previewRoute?.path, pathData.stops]);
 
+  const stopCount = pathData.stops.length;
+
   return (
-    <div className="owner-dashboard-page">
-      {/* TOP NAVIGATION */}
-      <div className="owner-nav-bar">
-        <div className="owner-nav-title-container">
-          <Compass
-            size={20}
-            className="owner-nav-icon"
-            style={{ color: "#3b82f6" }}
-          />
-          <span className="owner-nav-title">Route Sync</span>
-          <span className="owner-nav-badge">Owner Portal</span>
-        </div>
+    <div className="owner-shell">
+      <AppTopbar title="Owner console" />
 
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <button
-            type="button"
-            onClick={() => navigate("/graph")}
-            className="owner-nav-back-btn"
-            style={{ borderColor: "rgba(250, 204, 21, 0.4)", color: "#facc15" }}
-          >
-            <Hexagon size={14} />
-            Transit Graph
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate("/")}
-            className="owner-nav-back-btn"
-          >
-            <ArrowLeft size={14} />
-            Passenger Map
-          </button>
-        </div>
-      </div>
-
-      {/* MAIN CONTENT */}
-      <div
-        className={`owner-main-content ${
-          ownerLoggedIn ? "owner-authenticated" : "owner-unauthenticated"
-        }`}
-      >
-        {/* LEFT COLUMN: OWNER DASHBOARD PANEL */}
-        <div className="owner-left-column">
+      <div className={`owner-body ${ownerLoggedIn ? "is-authed" : "is-guest"}`}>
+        <aside className="owner-side">
           <OwnerDashboardPanel
             key={refreshTrigger}
             onAuthStatusChange={(loggedIn) => {
@@ -292,129 +246,77 @@ export default function OwnerDashboardPage() {
               setRouteStats({ distance: null, duration: null, loading: false });
             }}
           />
-        </div>
+        </aside>
 
-        {/* RIGHT COLUMN: PREVIEW MAP & ROUTE STATS */}
         {ownerLoggedIn && (
-          <div className="owner-right-column">
-            <div className="route-preview-header">
-              <div className="route-preview-title-container">
-                <Navigation size={18} style={{ color: "#3b82f6" }} />
-                <span className="route-preview-title">
-                  Live Route Path Preview
-                </span>
+          <main className="owner-map">
+            <BusMap
+              buses={ownerBusForMap}
+              selectedRoute={previewRoute}
+              h3Hexagons={h3Hexagons}
+              showH3Hexagons={showHexagons}
+            />
+
+            <div className="owner-map-toolbar ui-floating">
+              <div className="owner-map-toolbar-main">
+                <span className="ui-section-title">Route preview</span>
+                {stopCount > 0 ? (
+                  <ol className="owner-stops" aria-label="Stops in order">
+                    {pathData.stops.map((stop, idx) => (
+                      <li key={`${stop.placeId || stop.placeName || "stop"}-${idx}`}>
+                        {idx > 0 && <ChevronRight size={14} aria-hidden="true" />}
+                        <span className={`owner-stop ${idx === 0 ? "is-start" : idx === stopCount - 1 ? "is-end" : ""}`}>
+                          {stop.cityName || stop.placeName || "Unnamed stop"}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <span className="ui-section-hint">Add a start and end to see your route</span>
+                )}
               </div>
 
-              <div className="route-stats-group">
+              <div className="owner-map-toolbar-side">
+                {!routeStats.loading && (routeStats.distance || routeStats.duration) && (
+                  <span className="owner-route-stats ui-num">
+                    {[routeStats.distance, routeStats.duration].filter(Boolean).join(" · ")}
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  className="owner-hex-toggle"
+                  role="switch"
+                  aria-checked={showHexagons}
+                  onClick={() => setShowHexagons((prev) => !prev)}
+                  title="Show the H3 cells passengers are matched against"
+                >
+                  <span className="ui-switch" aria-checked={showHexagons} />
+                  Coverage
+                  {h3Hexagons.length > 0 && <span className="ui-mono ui-muted">{h3Hexagons.length}</span>}
+                </button>
+
                 <button
                   type="button"
                   onClick={handleSimulatePath}
-                  disabled={
-                    routeStats.loading ||
-                    !pathData.stops ||
-                    pathData.stops.length < 2
-                  }
-                  className="route-simulate-btn"
+                  disabled={routeStats.loading || stopCount < 2}
+                  className="ui-btn ui-btn--primary ui-btn--sm"
                 >
                   {routeStats.loading ? (
                     <>
-                      <RefreshCw
-                        size={12}
-                        style={{ animation: "spin 1s linear infinite" }}
-                      />
-                      Calculating...
+                      <span className="ui-spinner" />
+                      Drawing
                     </>
                   ) : (
                     <>
-                      <Play size={12} />
-                      Simulate Path
+                      <RouteIcon size={14} />
+                      Draw road path
                     </>
                   )}
                 </button>
-
-                {/* H3 Hexagons Toggle Button */}
-                <button
-                  type="button"
-                  onClick={() => setShowHexagons((prev) => !prev)}
-                  className={`route-h3-toggle-btn ${showHexagons ? "active" : ""}`}
-                  title="Toggle H3 yellow transit hexagons"
-                >
-                  <Hexagon size={13} fill={showHexagons ? "#facc15" : "none"} />
-                  <span>H3 Hexagons {h3Hexagons.length > 0 ? `(${h3Hexagons.length})` : ""}</span>
-                </button>
-
-                {routeStats.loading && (
-                  <span className="route-stat-badge loading">
-                    <RefreshCw
-                      size={10}
-                      style={{ animation: "spin 1s linear infinite" }}
-                    />
-                    Calculating road path...
-                  </span>
-                )}
-
-                {!routeStats.loading && routeStats.distance && (
-                  <span className="route-stat-badge distance">
-                    <Route size={12} />
-                    {routeStats.distance}
-                  </span>
-                )}
-
-                {!routeStats.loading && routeStats.duration && (
-                  <span className="route-stat-badge duration">
-                    <Clock size={12} />
-                    {routeStats.duration}
-                  </span>
-                )}
-
-                {pathData.stops.length >= 2 && (
-                  <span className="route-preview-badge">
-                    {pathData.stops.length} stops active
-                  </span>
-                )}
               </div>
             </div>
-
-            {/* STOPS PILLS */}
-            {pathData.stops.length > 0 && (
-              <div className="route-stops-bar">
-                {pathData.stops.map((stop, idx) => (
-                  <React.Fragment
-                    key={`${stop.placeId || stop.placeName || "stop"}-${idx}`}
-                  >
-                    {idx > 0 && <span className="route-stop-arrow">→</span>}
-                    <span
-                      className={`route-stop-pill ${
-                        idx === 0
-                          ? "origin"
-                          : idx === pathData.stops.length - 1
-                          ? "destination"
-                          : "intermediate"
-                      }`}
-                    >
-                      {idx === 0
-                        ? "A: "
-                        : idx === pathData.stops.length - 1
-                        ? "B: "
-                        : `${idx}: `}
-                      {stop.cityName || stop.placeName || "Unknown location"}
-                    </span>
-                  </React.Fragment>
-                ))}
-              </div>
-            )}
-
-            {/* MAP */}
-            <div className="owner-map-wrapper">
-              <BusMap
-                buses={ownerBusForMap}
-                selectedRoute={previewRoute}
-                h3Hexagons={h3Hexagons}
-                showH3Hexagons={showHexagons}
-                h3HexagonColor="#facc15"
-              />
-            </div>
-          </div>
+          </main>
         )}
       </div>
     </div>

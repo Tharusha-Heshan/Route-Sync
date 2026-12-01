@@ -1,67 +1,32 @@
 import React, { useEffect, useRef, useState } from "react";
+import { MapPin } from "lucide-react";
 import { loadGoogleMaps } from "../../lib/loadGoogleMaps";
+import { latLngToCell } from "h3-js";
 import { getHexagonPolygonCoordinates } from "../../lib/h3Transit";
+import { COLORS as C, infoWindowHtml } from "../../lib/theme";
 import "./BusMap.css";
 
-const DARK_MAP_STYLE = [
-  { elementType: "geometry", stylers: [{ color: "#07090e" }] },
-  { elementType: "labels.text.stroke", stylers: [{ color: "#07090e" }] },
-  { elementType: "labels.text.fill", stylers: [{ color: "#94a3b8" }] },
-  {
-    featureType: "administrative.locality",
-    elementType: "labels.text.fill",
-    stylers: [{ color: "#cbd5e1" }],
-  },
-  {
-    featureType: "poi",
-    elementType: "labels.text.fill",
-    stylers: [{ color: "#475569" }],
-  },
-  {
-    featureType: "poi.park",
-    elementType: "geometry",
-    stylers: [{ color: "#0f172a" }],
-  },
-  {
-    featureType: "road",
-    elementType: "geometry",
-    stylers: [{ color: "#1e293b" }],
-  },
-  {
-    featureType: "road",
-    elementType: "geometry.stroke",
-    stylers: [{ color: "#07090e" }],
-  },
-  {
-    featureType: "road",
-    elementType: "labels.text.fill",
-    stylers: [{ color: "#64748b" }],
-  },
-  {
-    featureType: "road.highway",
-    elementType: "geometry",
-    stylers: [{ color: "#334155" }],
-  },
-  {
-    featureType: "road.highway",
-    elementType: "geometry.stroke",
-    stylers: [{ color: "#0f172a" }],
-  },
-  {
-    featureType: "water",
-    elementType: "geometry",
-    stylers: [{ color: "#020617" }],
-  },
-  {
-    featureType: "water",
-    elementType: "labels.text.fill",
-    stylers: [{ color: "#334155" }],
-  },
+const LIGHT_MAP_STYLE = [
+  { elementType: "geometry", stylers: [{ color: "#F5F0E7" }] },
+  { elementType: "labels.text.stroke", stylers: [{ color: "#FFFFFF" }] },
+  { elementType: "labels.text.fill", stylers: [{ color: "#5A5C70" }] },
+  { featureType: "administrative.locality", elementType: "labels.text.fill", stylers: [{ color: "#2B2D42" }] },
+  { featureType: "poi", stylers: [{ visibility: "off" }] },
+  { featureType: "poi.park", stylers: [{ visibility: "on" }] },
+  { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#E9E6D6" }] },
+  { featureType: "poi.park", elementType: "labels", stylers: [{ visibility: "off" }] },
+  { featureType: "transit.station.bus", stylers: [{ visibility: "on" }] },
+  { featureType: "road", elementType: "geometry", stylers: [{ color: "#FFFFFF" }] },
+  { featureType: "road", elementType: "geometry.stroke", stylers: [{ color: "#E6DED0" }] },
+  { featureType: "road", elementType: "labels.text.fill", stylers: [{ color: "#7A7C8E" }] },
+  { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#FBE7CC" }] },
+  { featureType: "road.highway", elementType: "geometry.stroke", stylers: [{ color: "#F1D3A8" }] },
+  { featureType: "water", elementType: "geometry", stylers: [{ color: "#D9E2E6" }] },
+  { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#7A7C8E" }] },
 ];
 
 function createBusIconDataUrl(heading, color, isClosest) {
-  const stroke = isClosest ? "#10b981" : "#ffffff";
-  const shadow = isClosest ? "rgba(16, 185, 129, 0.8)" : "rgba(0, 0, 0, 0.5)";
+  const stroke = isClosest ? C.ink : "#ffffff";
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
       <g transform="rotate(${heading} 18 18)">
@@ -80,8 +45,8 @@ function createBusIconDataUrl(heading, color, isClosest) {
 function createUserIconDataUrl() {
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-      <circle cx="12" cy="12" r="10" fill="rgba(59, 130, 246, 0.3)" />
-      <circle cx="12" cy="12" r="6" fill="#3b82f6" stroke="#ffffff" stroke-width="2" />
+      <circle cx="12" cy="12" r="10" fill="rgba(43, 45, 66, 0.16)" />
+      <circle cx="12" cy="12" r="6" fill="${C.ink}" stroke="#FFFFFF" stroke-width="2" />
     </svg>
   `;
   return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
@@ -90,7 +55,7 @@ function createUserIconDataUrl() {
 function createDestinationIconDataUrl() {
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-      <circle cx="12" cy="12" r="9" fill="#ec4899" stroke="#ffffff" stroke-width="2" />
+      <circle cx="12" cy="12" r="8" fill="${C.accentStrong}" stroke="#ffffff" stroke-width="2.5" />
     </svg>
   `;
   return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
@@ -101,12 +66,12 @@ function createPickupPinDataUrl() {
     <svg xmlns="http://www.w3.org/2000/svg" width="34" height="42" viewBox="0 0 34 42">
       <defs>
         <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
-          <feDropShadow dx="0" dy="3" stdDeviation="2" flood-color="rgba(0,0,0,0.5)"/>
+          <feDropShadow dx="0" dy="3" stdDeviation="2" flood-color="rgba(43,45,66,0.35)"/>
         </filter>
       </defs>
-      <path d="M17 0 C7.6 0 0 7.6 0 17 C0 27 17 42 17 42 C17 42 34 27 34 17 C34 7.6 26.4 0 17 0 Z" fill="#10b981" filter="url(#shadow)"/>
+      <path d="M17 0 C7.6 0 0 7.6 0 17 C0 27 17 42 17 42 C17 42 34 27 34 17 C34 7.6 26.4 0 17 0 Z" fill="${C.ink}" filter="url(#shadow)"/>
       <circle cx="17" cy="16" r="7" fill="#ffffff"/>
-      <circle cx="17" cy="16" r="3.5" fill="#10b981"/>
+      <circle cx="17" cy="16" r="3.5" fill="${C.ink}"/>
     </svg>
   `;
   return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
@@ -117,12 +82,28 @@ function createDropoffPinDataUrl() {
     <svg xmlns="http://www.w3.org/2000/svg" width="34" height="42" viewBox="0 0 34 42">
       <defs>
         <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
-          <feDropShadow dx="0" dy="3" stdDeviation="2" flood-color="rgba(0,0,0,0.5)"/>
+          <feDropShadow dx="0" dy="3" stdDeviation="2" flood-color="rgba(43,45,66,0.35)"/>
         </filter>
       </defs>
-      <path d="M17 0 C7.6 0 0 7.6 0 17 C0 27 17 42 17 42 C17 42 34 27 34 17 C34 7.6 26.4 0 17 0 Z" fill="#ef4444" filter="url(#shadow)"/>
+      <path d="M17 0 C7.6 0 0 7.6 0 17 C0 27 17 42 17 42 C17 42 34 27 34 17 C34 7.6 26.4 0 17 0 Z" fill="${C.accentStrong}" filter="url(#shadow)"/>
       <circle cx="17" cy="16" r="7" fill="#ffffff"/>
-      <circle cx="17" cy="16" r="3.5" fill="#ef4444"/>
+      <circle cx="17" cy="16" r="3.5" fill="${C.accentStrong}"/>
+    </svg>
+  `;
+  return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
+}
+
+function createWaypointPinDataUrl(number) {
+  const svg = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="30" height="38" viewBox="0 0 30 38">
+      <defs>
+        <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+          <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="rgba(43,45,66,0.35)"/>
+        </filter>
+      </defs>
+      <path d="M15 0 C6.7 0 0 6.7 0 15 C0 24 15 38 15 38 C15 38 30 24 30 15 C30 6.7 23.3 0 15 0 Z" fill="${C.inkSecondary}" filter="url(#shadow)"/>
+      <circle cx="15" cy="14" r="8.5" fill="#ffffff"/>
+      <text x="15" y="18" font-family="system-ui, sans-serif" font-size="10" font-weight="600" fill="${C.ink}" text-anchor="middle">${number}</text>
     </svg>
   `;
   return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
@@ -130,13 +111,16 @@ function createDropoffPinDataUrl() {
 
 function createStopIconDataUrl(type, label = "") {
   const isOrigin = type === "origin";
-  const bg = isOrigin ? "#10b981" : "#ef4444";
-  const text = label || (isOrigin ? "A" : "B");
+  const isTransfer = type === "transfer";
+  const bg = isOrigin ? C.ink : isTransfer ? "#ffffff" : C.accentStrong;
+  const fg = isTransfer ? C.ink : "#ffffff";
+  const ring = isTransfer ? C.ink : "#ffffff";
+  const text = label || (isOrigin ? "A" : isTransfer ? "T" : "B");
 
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">
-      <circle cx="14" cy="14" r="12" fill="${bg}" stroke="#ffffff" stroke-width="2.5" />
-      <text x="14" y="18" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="800" fill="#ffffff" text-anchor="middle">${text}</text>
+      <circle cx="14" cy="14" r="12" fill="${bg}" stroke="${ring}" stroke-width="2.5" />
+      <text x="14" y="18" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="600" fill="${fg}" text-anchor="middle">${text}</text>
     </svg>
   `;
   return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
@@ -151,23 +135,27 @@ export default function BusMap({
   closestBusId,
   h3Hexagons = [],
   showH3Hexagons = false,
-  h3HexagonColor = "#facc15", // Vibrant yellow
+  h3HexagonColor = C.accent,
   h3Layers = null, // Optional { dist0: [], dist1: [], dist2: [] }
   pickupLocation = null,
   dropoffLocation = null,
-  pinPickerMode = null, // 'pickup' | 'dropoff' | null
+  waypointMarkers = [],
+  pinPickerMode = null, // 'pickup' | 'stop' | 'dropoff' | 'origin' | 'destination' | 'waypoint' | null
   onPickupPinned = null,
   onDropoffPinned = null,
+  onWaypointPinned = null,
   directJourney = null,
   devMode = false,
 }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const polylineRef = useRef(null);
+  const segmentPolylinesRef = useRef([]);
   const debugConnectionRef = useRef(null);
   const debugPassengerMarkerRef = useRef(null);
   const debugRoutePointMarkerRef = useRef(null);
   const stopMarkersRef = useRef([]);
+  const waypointMarkersRef = useRef([]);
   const hexagonPolygonsRef = useRef([]);
   const userMarkerRef = useRef(null);
   const destMarkerRef = useRef(null);
@@ -188,6 +176,11 @@ export default function BusMap({
   onPickupPinnedRef.current = onPickupPinned;
   const onDropoffPinnedRef = useRef(onDropoffPinned);
   onDropoffPinnedRef.current = onDropoffPinned;
+  const onWaypointPinnedRef = useRef(onWaypointPinned);
+  onWaypointPinnedRef.current = onWaypointPinned;
+
+  const lastFittedRouteKeyRef = useRef(null);
+  const hasInitialUserCenteredRef = useRef(false);
 
   const [mapLoaded, setMapLoaded] = useState(false);
 
@@ -206,7 +199,7 @@ export default function BusMap({
         const map = new Map(mapContainerRef.current, {
           center: { lat: 6.9000, lng: 79.9100 },
           zoom: 12,
-          styles: DARK_MAP_STYLE,
+          styles: LIGHT_MAP_STYLE,
           disableDefaultUI: true,
           zoomControl: false,
           gestureHandling: "greedy",
@@ -232,13 +225,22 @@ export default function BusMap({
     const clickListener = mapInstanceRef.current.addListener("click", (e) => {
       const coords = { lat: e.latLng.lat(), lng: e.latLng.lng() };
 
-      if (pinPickerMode === "pickup" && onPickupPinnedRef.current) {
+      // "stop" is the passenger's get-on point in Find a bus; it uses the pickup pin.
+      if (
+        (pinPickerMode === "pickup" || pinPickerMode === "origin" || pinPickerMode === "stop") &&
+        onPickupPinnedRef.current
+      ) {
         onPickupPinnedRef.current(coords);
         return;
       }
 
-      if (pinPickerMode === "dropoff" && onDropoffPinnedRef.current) {
+      if ((pinPickerMode === "dropoff" || pinPickerMode === "destination") && onDropoffPinnedRef.current) {
         onDropoffPinnedRef.current(coords);
+        return;
+      }
+
+      if (pinPickerMode === "waypoint" && onWaypointPinnedRef.current) {
+        onWaypointPinnedRef.current(coords);
         return;
       }
 
@@ -260,65 +262,116 @@ export default function BusMap({
     const map = mapInstanceRef.current;
     const googleMaps = window.google.maps;
 
-    // Clear existing polyline
+    // Clear existing polylines
     if (polylineRef.current) {
       polylineRef.current.setMap(null);
       polylineRef.current = null;
+    }
+    if (segmentPolylinesRef.current) {
+      segmentPolylinesRef.current.forEach((p) => p.setMap(null));
+      segmentPolylinesRef.current = [];
     }
 
     // Clear existing stop markers
     stopMarkersRef.current.forEach((m) => m.setMap(null));
     stopMarkersRef.current = [];
 
-    if (selectedRoute && selectedRoute.path && selectedRoute.path.length > 0) {
-      const pathCoords = selectedRoute.path
-        .map((p) => ({
-          lat:
-            typeof p.lat === "function" ? p.lat() : Number(p.latitude ?? p.lat),
+    if (selectedRoute) {
+      const bounds = new googleMaps.LatLngBounds();
 
-          lng:
-            typeof p.lng === "function"
-              ? p.lng()
-              : Number(p.longitude ?? p.lng),
-        }))
-        .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+      // Check if multi-segment journey is provided
+      if (selectedRoute.segments && selectedRoute.segments.length > 0) {
+        selectedRoute.segments.forEach((seg) => {
+          if (!seg.path || seg.path.length === 0) return;
 
-      const polyline = new googleMaps.Polyline({
-        path: pathCoords,
-        geodesic: true,
-        strokeColor: selectedRoute.color || "#3b82f6",
-        strokeOpacity: 0.85,
-        strokeWeight: 5,
-        map: map,
-      });
+          const coords = seg.path
+            .map((p) => ({
+              lat: typeof p.lat === "function" ? p.lat() : Number(p.latitude ?? p.lat),
+              lng: typeof p.lng === "function" ? p.lng() : Number(p.longitude ?? p.lng),
+            }))
+            .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
 
-      polylineRef.current = polyline;
+          if (coords.length < 2) return;
+          coords.forEach((c) => bounds.extend(c));
 
-      // Render Stop Markers (Only Origin and Destination - skip intermediate waypoints)
+          let polyline;
+          if (seg.isTransferWalk) {
+            // Dashed amber walking connection between buses
+            const lineSymbol = {
+              path: "M 0,-1 0,1",
+              strokeOpacity: 1,
+              scale: 3,
+            };
+            polyline = new googleMaps.Polyline({
+              path: coords,
+              geodesic: true,
+              strokeColor: C.inkSecondary,
+              strokeOpacity: 0,
+              strokeWeight: 3.5,
+              icons: [{ icon: lineSymbol, offset: "0", repeat: "10px" }],
+              map: map,
+            });
+          } else {
+            // Solid bus route polyline with route's specific color
+            polyline = new googleMaps.Polyline({
+              path: coords,
+              geodesic: true,
+              strokeColor: seg.color || C.accent,
+              strokeOpacity: 0.88,
+              strokeWeight: 5,
+              map: map,
+            });
+          }
+
+          segmentPolylinesRef.current.push(polyline);
+        });
+      } else if (selectedRoute.path && selectedRoute.path.length > 0) {
+        // Fallback for single direct route
+        const pathCoords = selectedRoute.path
+          .map((p) => ({
+            lat: typeof p.lat === "function" ? p.lat() : Number(p.latitude ?? p.lat),
+            lng: typeof p.lng === "function" ? p.lng() : Number(p.longitude ?? p.lng),
+          }))
+          .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+
+        pathCoords.forEach((c) => bounds.extend(c));
+
+        const polyline = new googleMaps.Polyline({
+          path: pathCoords,
+          geodesic: true,
+          strokeColor: selectedRoute.color || C.accent,
+          strokeOpacity: 0.85,
+          strokeWeight: 5,
+          map: map,
+        });
+
+        polylineRef.current = polyline;
+      }
+
+      // Render Stop Markers (Origin, Transfers, Destination)
       const validMarkers =
         selectedRoute.stopMarkers && selectedRoute.stopMarkers.length > 0
           ? selectedRoute.stopMarkers.filter(
-              (stop) => stop.type === "origin" || stop.type === "destination"
+              (stop) =>
+                stop &&
+                Number.isFinite(stop.lat) &&
+                Number.isFinite(stop.lng) &&
+                (stop.lat !== 0 || stop.lng !== 0) &&
+                (stop.type === "origin" ||
+                 stop.type === "destination" ||
+                 stop.type === "transfer")
             )
-          : pathCoords.length >= 2
-          ? [
-              {
-                lat: pathCoords[0].lat,
-                lng: pathCoords[0].lng,
-                name: "Origin",
-                type: "origin",
-              },
-              {
-                lat: pathCoords[pathCoords.length - 1].lat,
-                lng: pathCoords[pathCoords.length - 1].lng,
-                name: "Destination",
-                type: "destination",
-              },
-            ]
           : [];
 
       validMarkers.forEach((stop) => {
-        const label = stop.type === "origin" ? "A" : "B";
+        bounds.extend({ lat: stop.lat, lng: stop.lng });
+
+        const label =
+          stop.type === "origin"
+            ? "A"
+            : stop.type === "transfer"
+            ? "⇄"
+            : "B";
 
         const marker = new googleMaps.Marker({
           position: { lat: stop.lat, lng: stop.lng },
@@ -331,18 +384,18 @@ export default function BusMap({
           },
         });
 
+        const subtitle =
+          stop.type === "origin"
+            ? "Board here"
+            : stop.type === "transfer"
+            ? "Change buses"
+            : "Get off here";
+
         marker.addListener("click", () => {
           if (infoWindowRef.current) {
-            infoWindowRef.current.setContent(`
-              <div style="color: #0f172a; padding: 6px 10px; font-family: sans-serif; font-size: 0.85rem;">
-                <div style="font-weight: 700;">${stop.name}</div>
-                <div style="font-size: 0.75rem; color: #64748b; text-transform: capitalize; margin-top: 2px;">${
-                  stop.type === "origin"
-                    ? "Starting Location"
-                    : "Destination Location"
-                }</div>
-              </div>
-            `);
+            infoWindowRef.current.setContent(
+              infoWindowHtml({ title: stop.name, lines: [subtitle], meta: stop.details })
+            );
             infoWindowRef.current.open(map, marker);
           }
         });
@@ -350,15 +403,31 @@ export default function BusMap({
         stopMarkersRef.current.push(marker);
       });
 
-      // Fit bounds to display full route clearly to the right of route panel
-      const bounds = new googleMaps.LatLngBounds();
-      pathCoords.forEach((coord) => bounds.extend(coord));
-      if (selectedRoute.stopMarkers) {
-        selectedRoute.stopMarkers.forEach((stop) =>
-          bounds.extend({ lat: stop.lat, lng: stop.lng })
-        );
+      // Fit bounds to focus on the new path without jarring back-and-forth re-zooming
+      const routeKey = `${selectedRoute.id || selectedRoute.name}_${selectedRoute.segments?.length || 0}_${selectedRoute.path?.length || 0}`;
+      if (!bounds.isEmpty() && lastFittedRouteKeyRef.current !== routeKey) {
+        lastFittedRouteKeyRef.current = routeKey;
+
+        // Adaptive left padding: check if window is desktop wide or mobile
+        const isDesktop = window.innerWidth > 900;
+        const padding = {
+          top: 70,
+          bottom: 70,
+          left: isDesktop ? 360 : 40,
+          right: 50,
+        };
+
+        map.fitBounds(bounds, padding);
+
+        // Cap excessive zoom-in on short transfer legs
+        const zoomListener = googleMaps.event.addListenerOnce(map, "idle", () => {
+          if (map.getZoom() > 16) {
+            map.setZoom(16);
+          }
+        });
       }
-      map.fitBounds(bounds, { top: 80, bottom: 80, left: 390, right: 80 });
+    } else {
+      lastFittedRouteKeyRef.current = null;
     }
   }, [selectedRoute, mapLoaded]);
 
@@ -376,12 +445,20 @@ export default function BusMap({
       return;
     }
 
-    const renderPolygon = (cellId, strokeColor, fillColor, strokeOpacity, fillOpacity, levelLabel) => {
-      const coords = getHexagonPolygonCoordinates(cellId);
-      if (!coords || coords.length === 0) return;
+    // One multi-path polygon per layer instead of one polygon per cell: a long journey has
+    // well over a thousand cells across the three rings, and creating that many map objects
+    // (each with its own listener) froze the page on every plan selection.
+    const renderLayer = (cellIds, strokeColor, fillColor, strokeOpacity, fillOpacity, levelLabel) => {
+      if (!cellIds || cellIds.length === 0) return;
+      const paths = [];
+      for (const cellId of cellIds) {
+        const coords = getHexagonPolygonCoordinates(cellId);
+        if (coords && coords.length > 0) paths.push(coords);
+      }
+      if (paths.length === 0) return;
 
       const polygon = new googleMaps.Polygon({
-        paths: coords,
+        paths,
         strokeColor,
         strokeOpacity,
         strokeWeight: 1.2,
@@ -393,12 +470,8 @@ export default function BusMap({
 
       polygon.addListener("click", (e) => {
         if (infoWindowRef.current) {
-          infoWindowRef.current.setContent(`
-            <div style="color: #0f172a; padding: 6px 10px; font-family: sans-serif; font-size: 0.85rem;">
-              <div style="font-weight: 700; color: ${strokeColor};">⬡ ${levelLabel}</div>
-              <div style="font-family: monospace; font-size: 0.78rem; color: #334155; margin-top: 3px;">${cellId}</div>
-            </div>
-          `);
+          const cellId = latLngToCell(e.latLng.lat(), e.latLng.lng(), 9);
+          infoWindowRef.current.setContent(infoWindowHtml({ title: levelLabel, meta: cellId }));
           infoWindowRef.current.setPosition(e.latLng);
           infoWindowRef.current.open(map);
         }
@@ -409,24 +482,14 @@ export default function BusMap({
 
     if (h3Layers) {
       // 1. Distance 2 (Outer ring: pink / purple)
-      (h3Layers.dist2 || []).forEach((cellId) => {
-        renderPolygon(cellId, "#ec4899", "#ec4899", 0.6, 0.1, "H3 Distance = 2 (~600m Walk)");
-      });
-
+      renderLayer(h3Layers.dist2, C.accentSoft, C.accentSoft, 0.9, 0.18, "Within 600 m walk");
       // 2. Distance 1 (Middle ring: amber / orange)
-      (h3Layers.dist1 || []).forEach((cellId) => {
-        renderPolygon(cellId, "#f59e0b", "#f59e0b", 0.75, 0.16, "H3 Distance = 1 (~300m Walk)");
-      });
-
+      renderLayer(h3Layers.dist1, "#FFBF66", "#FFBF66", 0.9, 0.22, "Within 300 m walk");
       // 3. Distance 0 (Direct route cells: vibrant yellow)
-      (h3Layers.dist0 || []).forEach((cellId) => {
-        renderPolygon(cellId, "#facc15", "#facc15", 0.95, 0.28, "H3 Distance = 0 (Bus Route)");
-      });
+      renderLayer(h3Layers.dist0, C.accent, C.accent, 1, 0.3, "On the route");
     } else if (h3Hexagons && h3Hexagons.length > 0) {
       // Fallback single-level array
-      h3Hexagons.forEach((cellId) => {
-        renderPolygon(cellId, h3HexagonColor || "#facc15", h3HexagonColor || "#facc15", 0.9, 0.22, "H3 Hexagon Cell");
-      });
+      renderLayer(h3Hexagons, h3HexagonColor || C.accent, h3HexagonColor || C.accent, 0.9, 0.22, "H3 cell");
     }
   }, [h3Hexagons, h3Layers, showH3Hexagons, h3HexagonColor, mapLoaded]);
 
@@ -494,7 +557,7 @@ export default function BusMap({
       icon: {
         path: googleMaps.SymbolPath.CIRCLE,
         scale: 7,
-        fillColor: "#3b82f6",
+        fillColor: C.ink,
         fillOpacity: 1,
         strokeColor: "#ffffff",
         strokeWeight: 2,
@@ -509,7 +572,7 @@ export default function BusMap({
       icon: {
         path: googleMaps.SymbolPath.CIRCLE,
         scale: 6,
-        fillColor: "#f59e0b",
+        fillColor: C.accentStrong,
         fillOpacity: 1,
         strokeColor: "#ffffff",
         strokeWeight: 2,
@@ -520,7 +583,7 @@ export default function BusMap({
     debugConnectionRef.current = new googleMaps.Polyline({
       path: [passengerPosition, nearestRoutePosition],
       geodesic: true,
-      strokeColor: "#f59e0b",
+      strokeColor: C.inkSecondary,
       strokeOpacity: 0.9,
       strokeWeight: 3,
       map,
@@ -584,7 +647,7 @@ export default function BusMap({
       pickupWalkLineRef.current = new googleMaps.Polyline({
         path: [pickupPos, boardPos],
         geodesic: true,
-        strokeColor: devMode ? "#06b6d4" : "#10b981",
+        strokeColor: C.inkSecondary,
         strokeOpacity: 0,
         strokeWeight: devMode ? 3.5 : 2.5,
         icons: [{ icon: lineSymbol, offset: "0", repeat: "10px" }],
@@ -613,7 +676,7 @@ export default function BusMap({
       dropoffWalkLineRef.current = new googleMaps.Polyline({
         path: [alightPos, dropoffPos],
         geodesic: true,
-        strokeColor: devMode ? "#a855f7" : "#ef4444",
+        strokeColor: C.inkSecondary,
         strokeOpacity: 0,
         strokeWeight: devMode ? 3.5 : 2.5,
         icons: [{ icon: lineSymbol, offset: "0", repeat: "10px" }],
@@ -633,12 +696,12 @@ export default function BusMap({
             text: `#${directJourney.boardPolylineIndex ?? ""}`,
             color: "#ffffff",
             fontSize: "10px",
-            fontWeight: "bold",
+            fontWeight: "500",
           },
           icon: {
             path: googleMaps.SymbolPath.CIRCLE,
             scale: 13,
-            fillColor: "#06b6d4",
+            fillColor: C.ink,
             fillOpacity: 0.95,
             strokeColor: "#ffffff",
             strokeWeight: 2,
@@ -648,14 +711,11 @@ export default function BusMap({
 
         devBoardMarkerRef.current.addListener("click", () => {
           if (infoWindowRef.current) {
-            infoWindowRef.current.setContent(`
-              <div style="color: #0f172a; padding: 6px 10px; font-family: sans-serif; font-size: 0.82rem;">
-                <div style="font-weight: 700; color: #0891b2;">🛠️ Snapped Boarding Point</div>
-                <div>Polyline Vertex: <strong>#${directJourney.boardPolylineIndex ?? "?"}</strong> of ${directJourney.totalPolylinePoints ?? "?"}</div>
-                <div>Walk to Asphalt: <strong>${directJourney.pickupWalkMeters}m</strong></div>
-                <div style="font-size: 0.72rem; color: #64748b; margin-top: 3px;">H3: ${directJourney.pickupHex || "N/A"} (Lvl ${directJourney.pickupDistanceLevel ?? "?"})</div>
-              </div>
-            `);
+            infoWindowRef.current.setContent(infoWindowHtml({
+              title: "Snapped boarding point",
+              lines: [`Vertex #${directJourney.boardPolylineIndex ?? "?"} of ${directJourney.totalPolylinePoints ?? "?"}`, `Walk to road ${directJourney.pickupWalkMeters} m`],
+              meta: `${directJourney.pickupHex || "No cell"} · level ${directJourney.pickupDistanceLevel ?? "?"}`,
+            }));
             infoWindowRef.current.open(map, devBoardMarkerRef.current);
           }
         });
@@ -671,12 +731,12 @@ export default function BusMap({
             text: `#${directJourney.alightPolylineIndex ?? ""}`,
             color: "#ffffff",
             fontSize: "10px",
-            fontWeight: "bold",
+            fontWeight: "500",
           },
           icon: {
             path: googleMaps.SymbolPath.CIRCLE,
             scale: 13,
-            fillColor: "#a855f7",
+            fillColor: C.accentStrong,
             fillOpacity: 0.95,
             strokeColor: "#ffffff",
             strokeWeight: 2,
@@ -686,14 +746,11 @@ export default function BusMap({
 
         devAlightMarkerRef.current.addListener("click", () => {
           if (infoWindowRef.current) {
-            infoWindowRef.current.setContent(`
-              <div style="color: #0f172a; padding: 6px 10px; font-family: sans-serif; font-size: 0.82rem;">
-                <div style="font-weight: 700; color: #7c3aed;">🛠️ Snapped Alighting Point</div>
-                <div>Polyline Vertex: <strong>#${directJourney.alightPolylineIndex ?? "?"}</strong> of ${directJourney.totalPolylinePoints ?? "?"}</div>
-                <div>Walk to Dest: <strong>${directJourney.dropoffWalkMeters}m</strong></div>
-                <div style="font-size: 0.72rem; color: #64748b; margin-top: 3px;">H3: ${directJourney.dropoffHex || "N/A"} (Lvl ${directJourney.dropoffDistanceLevel ?? "?"})</div>
-              </div>
-            `);
+            infoWindowRef.current.setContent(infoWindowHtml({
+              title: "Snapped drop-off point",
+              lines: [`Vertex #${directJourney.alightPolylineIndex ?? "?"} of ${directJourney.totalPolylinePoints ?? "?"}`, `Walk to destination ${directJourney.dropoffWalkMeters} m`],
+              meta: `${directJourney.dropoffHex || "No cell"} · level ${directJourney.dropoffDistanceLevel ?? "?"}`,
+            }));
             infoWindowRef.current.open(map, devAlightMarkerRef.current);
           }
         });
@@ -705,10 +762,10 @@ export default function BusMap({
         if (boardCoords && boardCoords.length > 0) {
           devBoardHexPolygonRef.current = new googleMaps.Polygon({
             paths: boardCoords,
-            strokeColor: "#06b6d4",
+            strokeColor: C.ink,
             strokeOpacity: 0.95,
             strokeWeight: 2.5,
-            fillColor: "#06b6d4",
+            fillColor: C.ink,
             fillOpacity: 0.25,
             map,
             zIndex: 900,
@@ -722,10 +779,10 @@ export default function BusMap({
         if (alightCoords && alightCoords.length > 0) {
           devAlightHexPolygonRef.current = new googleMaps.Polygon({
             paths: alightCoords,
-            strokeColor: "#a855f7",
+            strokeColor: C.accentStrong,
             strokeOpacity: 0.95,
             strokeWeight: 2.5,
-            fillColor: "#a855f7",
+            fillColor: C.accentStrong,
             fillOpacity: 0.25,
             map,
             zIndex: 900,
@@ -735,7 +792,7 @@ export default function BusMap({
     }
   }, [directJourney, pickupLocation, dropoffLocation, devMode, mapLoaded]);
 
-  // 3. Render User Location Marker & FlyTo
+  // 3. Render User Location Marker & FlyTo (only initial flyTo or when no route is active)
   useEffect(() => {
     if (!mapLoaded || !mapInstanceRef.current || !window.google) return;
     const map = mapInstanceRef.current;
@@ -760,14 +817,18 @@ export default function BusMap({
         userMarkerRef.current.setMap(map);
       }
 
-      map.panTo(position);
-      if (map.getZoom() < 12) {
-        map.setZoom(14);
+      // Only pan to user location on first detection, or if no route is currently selected
+      if (!hasInitialUserCenteredRef.current && !selectedRoute) {
+        hasInitialUserCenteredRef.current = true;
+        map.panTo(position);
+        if (map.getZoom() < 12) {
+          map.setZoom(14);
+        }
       }
     } else if (userMarkerRef.current) {
       userMarkerRef.current.setMap(null);
     }
-  }, [userLocation, mapLoaded]);
+  }, [userLocation, mapLoaded, selectedRoute]);
 
   // 4. Render Destination Marker
   useEffect(() => {
@@ -887,8 +948,8 @@ export default function BusMap({
       const isClosest = bus.id === closestBusId;
       const routeColor =
         selectedRoute && selectedRoute.id === bus.id
-          ? selectedRoute.color
-          : "#64748b";
+          ? selectedRoute.color || C.accent
+          : C.accent;
 
       const iconUrl = createBusIconDataUrl(
         bus.heading || 0,
@@ -914,19 +975,11 @@ export default function BusMap({
 
         marker.addListener("click", () => {
           if (infoWindowRef.current) {
-            infoWindowRef.current.setContent(`
-              <div style="color: #0f172a; padding: 4px; font-family: sans-serif; font-size: 0.85rem;">
-                <div style="font-weight: 700; margin-bottom: 4px;">Bus ${
-                  bus.plateNumber || bus.id
-                }</div>
-                <div>Speed: ${Math.round(bus.speed || 0)} km/h</div>
-                <div>Status: <span style="color: ${
-                  bus.status === "ON_TIME" || bus.status === "DRIVING"
-                    ? "#10b981"
-                    : "#f59e0b"
-                }; font-weight: 600;">${bus.status || "Active"}</span></div>
-              </div>
-            `);
+            infoWindowRef.current.setContent(infoWindowHtml({
+              title: `Bus ${bus.plateNumber || bus.id}`,
+              lines: [`${Math.round(bus.speed || 0)} km/h`],
+              meta: String(bus.status || "Active").replace(/_/g, " ").toLowerCase(),
+            }));
             infoWindowRef.current.open(map, marker);
           }
         });
@@ -939,24 +992,82 @@ export default function BusMap({
     });
   }, [buses, selectedRoute, closestBusId, mapLoaded]);
 
+  // 4.6 Render Waypoint Pins (Amber #1, #2...)
+  useEffect(() => {
+    if (!mapLoaded || !mapInstanceRef.current || !window.google) return;
+    const map = mapInstanceRef.current;
+    const googleMaps = window.google.maps;
+
+    // Clear previous waypoint markers
+    waypointMarkersRef.current.forEach((m) => m.setMap(null));
+    waypointMarkersRef.current = [];
+
+    if (!waypointMarkers || waypointMarkers.length === 0) return;
+
+    waypointMarkers.forEach((wp, index) => {
+      const lat = Number(wp.latitude ?? wp.lat);
+      const lng = Number(wp.longitude ?? wp.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+      const num = wp.orderIndex != null ? wp.orderIndex : index + 1;
+      const marker = new googleMaps.Marker({
+        position: { lat, lng },
+        map,
+        title: wp.placeName || wp.cityName || `Waypoint #${num}`,
+        icon: {
+          url: createWaypointPinDataUrl(num),
+          scaledSize: new googleMaps.Size(30, 38),
+          anchor: new googleMaps.Point(15, 38),
+        },
+      });
+
+      marker.addListener("click", () => {
+        if (infoWindowRef.current) {
+          infoWindowRef.current.setContent(infoWindowHtml({
+            title: `Stop ${num}`,
+            lines: [wp.placeName || wp.cityName || "Via location"],
+          }));
+          infoWindowRef.current.open(map, marker);
+        }
+      });
+
+      waypointMarkersRef.current.push(marker);
+    });
+  }, [waypointMarkers, mapLoaded]);
+
+  const getPinPickerDetails = () => {
+    if (pinPickerMode === "pickup" || pinPickerMode === "origin") {
+      return { label: "the starting point" };
+    }
+    if (pinPickerMode === "stop") {
+      return { label: "your stop" };
+    }
+    if (pinPickerMode === "dropoff" || pinPickerMode === "destination") {
+      return { label: "the destination" };
+    }
+    if (pinPickerMode === "waypoint") {
+      return { label: "a stop along the road" };
+    }
+    return { label: "a location" };
+  };
+
+  const pinDetails = getPinPickerDetails();
+
   return (
     <div className={`map-viewport ${pinPickerMode ? "pin-picking" : ""}`}>
       <div ref={mapContainerRef} className="map-container" />
 
       {pinPickerMode && (
         <div className="map-pin-picker-hint">
-          <span style={{ fontSize: "1.1rem" }}>📍</span>
+          <MapPin size={16} strokeWidth={1.5} />
           <span>
-            Click anywhere on the map to set{" "}
-            <strong style={{ color: pinPickerMode === "pickup" ? "#10b981" : "#ef4444" }}>
-              {pinPickerMode === "pickup" ? "Pickup Location" : "Drop-off Location"}
-            </strong>
+            Click the map to set <strong>{pinDetails.label}</strong>
           </span>
         </div>
       )}
 
       {!mapLoaded && (
-        <div className="map-loading-overlay">Loading Google Maps...</div>
+        <div className="map-loading-overlay">Loading map</div>
       )}
     </div>
   );

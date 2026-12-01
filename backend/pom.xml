@@ -101,4 +101,24 @@
 		</plugins>
 	</build>
 
+	<profiles>
+		<!--
+			On Windows, run the app (spring-boot:run) trusting the Windows certificate store, like browsers do.
+			Antivirus HTTPS scanning (e.g. Avast Web Shield) re-signs traffic with a root that is only in the
+			Windows store, which otherwise makes every outbound HTTPS call (Google Routes, OSRM) fail
+			with "PKIX path building failed". Override with -Dspring-boot.run.jvmArguments=... if needed.
+		-->
+		<profile>
+			<id>windows-trust-store</id>
+			<activation>
+				<os>
+					<family>windows</family>
+				</os>
+			</activation>
+			<properties>
+				<spring-boot.run.jvmArguments>-Djavax.net.ssl.trustStoreType=Windows-ROOT</spring-boot.run.jvmArguments>
+			</properties>
+		</profile>
+	</profiles>
+
 </project>

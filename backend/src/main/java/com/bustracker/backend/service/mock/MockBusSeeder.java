@@ -187,7 +187,7 @@ public class MockBusSeeder implements CommandLineRunner {
         log.info("Successfully seeded/updated Bus 154 (Plate: WP-1540) with true road polyline!");
     }
 
-    private String fetchOrFallbackPolyline(
+    public String fetchOrFallbackPolyline(
             RouteLocation origin,
             List<RouteWaypoint> waypoints,
             RouteLocation destination

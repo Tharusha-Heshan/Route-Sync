@@ -13,6 +13,11 @@ public interface BusRepository extends JpaRepository<Bus, String> {
 
     List<Bus> findByActiveTrue();
 
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.transaction.annotation.Transactional
+    @Query("DELETE FROM Bus b WHERE b.id = :id")
+    int deleteBusDirectly(String id);
+
     @Query("""
         SELECT b FROM Bus b
         WHERE (

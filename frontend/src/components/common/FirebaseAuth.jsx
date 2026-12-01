@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { auth } from '../../lib/firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
-import { Bus, Key, Mail, AlertCircle, ArrowRight, UserPlus } from 'lucide-react';
+import { Key, Mail, AlertCircle } from 'lucide-react';
 import './FirebaseAuth.css';
 
 export default function FirebaseAuth() {
@@ -25,9 +25,9 @@ export default function FirebaseAuth() {
     } catch (err) {
       console.error("Auth Error:", err);
       let msg = err.message;
-      if (err.code === 'auth/invalid-credential') msg = 'Invalid email or password.';
-      if (err.code === 'auth/email-already-in-use') msg = 'An account with this email already exists.';
-      if (err.code === 'auth/weak-password') msg = 'Password should be at least 6 characters.';
+      if (err.code === 'auth/invalid-credential') msg = 'That email and password do not match';
+      if (err.code === 'auth/email-already-in-use') msg = 'An account with this email already exists. Sign in instead';
+      if (err.code === 'auth/weak-password') msg = 'Use at least 6 characters for your password';
       setError(msg);
     } finally {
       setLoading(false);
@@ -35,83 +35,94 @@ export default function FirebaseAuth() {
   };
 
   return (
-    <div className="auth-container">
-      <div className="auth-header">
-        <div className="auth-icon-badge">
-          <Bus size={32} className="auth-icon" />
-        </div>
-        <h2 className="auth-title">
-          {isLogin ? 'Owner Portal Login' : 'Register as Owner'}
-        </h2>
-        <p className="auth-subtitle">
-          Secure access to manage your bus fleet
+    <div className="auth-card ui-enter">
+      <header className="auth-head">
+        <h1 className="auth-title">{isLogin ? "Sign in to your bus" : "Create an owner account"}</h1>
+        <p className="ui-section-hint">
+          {isLogin
+            ? "Share your bus location with passengers waiting along your route"
+            : "Register once, then share your location from your phone on every trip"}
         </p>
-      </div>
+      </header>
 
       {error && (
-        <div className="auth-error-banner">
+        <div className="ui-notice ui-notice--error" role="alert">
           <AlertCircle size={16} />
           {error}
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="register-form">
-        <div className="form-group">
-          <label>Email Address</label>
-          <div className="auth-input-wrapper">
-            <Mail size={16} className="auth-input-icon" />
+      <form onSubmit={handleSubmit} className="auth-form">
+        <div className="ui-field">
+          <label className="ui-label" htmlFor="auth-email">
+            Email
+          </label>
+          <div className="ui-input-group">
+            <Mail size={16} />
             <input
+              id="auth-email"
               type="email"
-              placeholder="operator@example.com"
+              autoComplete="email"
+              placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              className="auth-input-with-icon"
+              className="ui-input"
             />
           </div>
         </div>
 
-        <div className="form-group">
-          <label>Password</label>
-          <div className="auth-input-wrapper">
-            <Key size={16} className="auth-input-icon" />
+        <div className="ui-field">
+          <label className="ui-label" htmlFor="auth-password">
+            Password
+          </label>
+          <div className="ui-input-group">
+            <Key size={16} />
             <input
+              id="auth-password"
               type="password"
-              placeholder="••••••••"
+              autoComplete={isLogin ? "current-password" : "new-password"}
+              placeholder={isLogin ? "Your password" : "At least 6 characters"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
               minLength={6}
-              className="auth-input-with-icon"
+              className="ui-input"
             />
           </div>
         </div>
 
-        <button 
-          type="submit" 
-          className="register-btn auth-submit-btn" 
+        <button
+          type="submit"
+          className="ui-btn ui-btn--primary ui-btn--lg ui-btn--block"
           disabled={loading || !email || !password}
         >
-          {loading ? 'Authenticating...' : (
+          {loading ? (
             <>
-              {isLogin ? 'Sign In Securely' : 'Create Owner Account'}
-              {isLogin ? <ArrowRight size={16} /> : <UserPlus size={16} />}
+              <span className="ui-spinner" />
+              {isLogin ? "Signing in" : "Creating account"}
             </>
+          ) : isLogin ? (
+            "Sign in"
+          ) : (
+            "Create account"
           )}
         </button>
       </form>
 
-      <div className="auth-footer">
-        <span className="auth-footer-text">
-          {isLogin ? "Don't have an account? " : "Already an owner? "}
-        </span>
-        <button 
-          onClick={() => { setIsLogin(!isLogin); setError(null); }}
-          className="auth-toggle-btn"
+      <p className="auth-switch">
+        {isLogin ? "New to BusTrack?" : "Already have an account?"}{" "}
+        <button
+          type="button"
+          onClick={() => {
+            setIsLogin(!isLogin);
+            setError(null);
+          }}
+          className="auth-switch-btn"
         >
-          {isLogin ? 'Sign up here' : 'Sign in instead'}
+          {isLogin ? "Create an account" : "Sign in"}
         </button>
-      </div>
+      </p>
     </div>
   );
 }

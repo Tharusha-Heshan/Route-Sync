@@ -1,19 +1,10 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
-import {
-  ArrowLeft,
-  RefreshCw,
-  GitFork,
-  Hexagon,
-  Layers,
-  MapPin,
-  Footprints,
-  Compass,
-} from "lucide-react";
+import AppTopbar from "../components/common/AppTopbar";
+import { COLORS, FONT_STACK, MONO_STACK } from "../lib/theme";
+import { RefreshCw } from "lucide-react";
 import "./TransitGraphPage.css";
 
 export default function TransitGraphPage() {
-  const navigate = useNavigate();
   const canvasRef = useRef(null);
 
   const [graphData, setGraphData] = useState({ nodes: [], edges: [] });
@@ -71,14 +62,24 @@ export default function TransitGraphPage() {
     if (!canvas) return;
 
     const ctx = canvas.getContext("2d");
-    const width = (canvas.width = canvas.parentElement.clientWidth);
-    const height = (canvas.height = canvas.parentElement.clientHeight);
-
+    const dpr = window.devicePixelRatio || 1;
+    const width = canvas.parentElement.clientWidth;
+    const height = canvas.parentElement.clientHeight;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
     const positions = getNodePositions(graphData.nodes, width, height);
 
-    // 1. Draw Edges (Transfers)
+    // Walk distance is drawn as line style: same cell solid, one ring dashed, two rings dotted.
+    const EDGE_STYLE = {
+      0: { dash: [], width: 2 },
+      1: { dash: [6, 4], width: 1.5 },
+      2: { dash: [2, 4], width: 1.5 },
+    };
+
+    // 1. Edges
     graphData.edges.forEach((edge) => {
       const fromPos = positions.get(edge.fromRouteId);
       const toPos = positions.get(edge.toRouteId);
@@ -86,104 +87,68 @@ export default function TransitGraphPage() {
 
       const isRelated =
         selectedNode &&
-        (selectedNode.busId === edge.fromRouteId ||
-          selectedNode.busId === edge.toRouteId);
+        (selectedNode.busId === edge.fromRouteId || selectedNode.busId === edge.toRouteId);
+      const style = EDGE_STYLE[edge.distanceLevel] || EDGE_STYLE[2];
+
+      const midX = (fromPos.x + toPos.x) / 2;
+      const midY = (fromPos.y + toPos.y) / 2;
+      const normalX = -(toPos.y - fromPos.y) * 0.12;
+      const normalY = (toPos.x - fromPos.x) * 0.12;
 
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(fromPos.x, fromPos.y);
-
-      // Slight curve between nodes
-      const midX = (fromPos.x + toPos.x) / 2;
-      const midY = (fromPos.y + toPos.y) / 2;
-      const dx = toPos.x - fromPos.x;
-      const dy = toPos.y - fromPos.y;
-      const normalX = -dy * 0.12;
-      const normalY = dx * 0.12;
       ctx.quadraticCurveTo(midX + normalX, midY + normalY, toPos.x, toPos.y);
-
-      // Edge coloring by distance level
-      if (edge.distanceLevel === 0) {
-        ctx.strokeStyle = isRelated ? "#10b981" : "rgba(16, 185, 129, 0.4)";
-        ctx.lineWidth = isRelated ? 3 : 1.5;
-      } else if (edge.distanceLevel === 1) {
-        ctx.strokeStyle = isRelated ? "#facc15" : "rgba(250, 204, 21, 0.4)";
-        ctx.lineWidth = isRelated ? 2.5 : 1.2;
-      } else {
-        ctx.strokeStyle = isRelated ? "#ec4899" : "rgba(236, 72, 153, 0.4)";
-        ctx.lineWidth = isRelated ? 2 : 1;
-      }
-
+      ctx.setLineDash(style.dash);
+      ctx.lineCap = "round";
+      ctx.strokeStyle = isRelated ? COLORS.accentStrong : selectedNode ? "rgba(43, 45, 66, 0.14)" : "rgba(43, 45, 66, 0.32)";
+      ctx.lineWidth = isRelated ? style.width + 1 : style.width;
       ctx.stroke();
-
-      // Draw walk badge on line midpoint if selected
-      if (isRelated) {
-        const badgeX = midX + normalX * 0.5;
-        const badgeY = midY + normalY * 0.5;
-        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-        ctx.beginPath();
-        ctx.arc(badgeX, badgeY, 12, 0, 2 * Math.PI);
-        ctx.fill();
-        ctx.strokeStyle = ctx.strokeStyle;
-        ctx.stroke();
-
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 9px sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(`${edge.distanceLevel}d`, badgeX, badgeY);
-      }
-
       ctx.restore();
     });
 
-    // 2. Draw Nodes (Routes)
+    // 2. Nodes drawn as route plates
+    const roundRect = (x, y, w, h, r) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    };
+
     graphData.nodes.forEach((node) => {
       const pos = positions.get(node.busId);
       if (!pos) return;
 
       const isSelected = selectedNode?.busId === node.busId;
       const isHovered = hoveredNode?.busId === node.busId;
+      const label = String(node.routeNumber || "Bus");
 
       ctx.save();
+      ctx.font = `500 14px ${MONO_STACK}`;
+      const w = Math.max(48, ctx.measureText(label).width + 20);
+      const h = 30;
 
-      // Outer glow if selected
       if (isSelected || isHovered) {
-        ctx.beginPath();
-        ctx.arc(pos.x, pos.y, pos.radius + 8, 0, 2 * Math.PI);
-        ctx.fillStyle = `${node.color || "#3b82f6"}33`;
+        roundRect(pos.x - w / 2 - 4, pos.y - h / 2 - 4, w + 8, h + 8, 8);
+        ctx.fillStyle = isSelected ? "rgba(255, 159, 28, 0.22)" : "rgba(43, 45, 66, 0.08)";
         ctx.fill();
       }
 
-      // Main Node Circle
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, pos.radius, 0, 2 * Math.PI);
-      ctx.fillStyle = node.color || "#3b82f6";
+      roundRect(pos.x - w / 2, pos.y - h / 2, w, h, 5);
+      ctx.fillStyle = isSelected ? COLORS.accent : COLORS.ink;
       ctx.fill();
-      ctx.strokeStyle = isSelected ? "#ffffff" : "rgba(255, 255, 255, 0.3)";
-      ctx.lineWidth = isSelected ? 3 : 1.5;
-      ctx.stroke();
 
-      // Route Number text
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 13px sans-serif";
+      ctx.fillStyle = isSelected ? COLORS.ink : COLORS.paper;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(node.routeNumber || "Bus", pos.x, pos.y - 4);
+      ctx.fillText(label, pos.x, pos.y + 1);
 
-      // Total Hexagons pill below number
-      ctx.font = "9px sans-serif";
-      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
-      ctx.fillText(`${node.totalHexagons || 0}⬡`, pos.x, pos.y + 10);
-
-      // Route Label below circle
-      ctx.font = "11px sans-serif";
-      ctx.fillStyle = isSelected ? "#ffffff" : "#94a3b8";
-      ctx.fillText(
-        `${node.originCity} → ${node.destinationCity}`,
-        pos.x,
-        pos.y + pos.radius + 16
-      );
+      ctx.font = `400 12px ${FONT_STACK}`;
+      ctx.fillStyle = isSelected ? COLORS.ink : COLORS.inkSecondary;
+      ctx.fillText(`${node.originCity} → ${node.destinationCity}`, pos.x, pos.y + h / 2 + 16);
 
       ctx.restore();
     });
@@ -200,8 +165,8 @@ export default function TransitGraphPage() {
 
     const positions = getNodePositions(
       graphData.nodes,
-      canvas.width,
-      canvas.height
+      canvas.clientWidth,
+      canvas.clientHeight
     );
 
     for (const node of graphData.nodes) {
@@ -222,178 +187,114 @@ export default function TransitGraphPage() {
   );
 
   return (
-    <div className="graph-page-container">
-      {/* NAVIGATION */}
-      <div className="graph-nav-bar">
-        <div className="graph-nav-left">
-          <button
-            type="button"
-            onClick={() => navigate("/owner")}
-            className="graph-action-btn"
-          >
-            <ArrowLeft size={14} />
-            Owner Dashboard
-          </button>
+    <div className="graph-shell">
+      <AppTopbar title="Route graph">
+        <button type="button" onClick={fetchGraph} className="ui-btn ui-btn--secondary ui-btn--sm">
+          <RefreshCw size={14} className={loading ? "is-spinning" : ""} />
+          Refresh
+        </button>
+      </AppTopbar>
 
-          <div className="graph-logo-badge">
-            <Compass size={18} color="#facc15" />
-            <span>Route-Sync Transit Graph Explorer</span>
-            <span className="graph-tag">H3 Visualizer</span>
-          </div>
-        </div>
+      <div className="graph-body">
+        <main className="graph-canvas-wrap">
+          <canvas ref={canvasRef} onClick={handleCanvasClick} className="graph-canvas" />
 
-        <div className="graph-nav-right">
-          <button
-            type="button"
-            onClick={() => navigate("/")}
-            className="graph-action-btn"
-          >
-            Passenger Map
-          </button>
-
-          <button
-            type="button"
-            onClick={fetchGraph}
-            className="graph-action-btn refresh"
-          >
-            <RefreshCw
-              size={13}
-              style={{ animation: loading ? "spin 1s linear infinite" : "none" }}
-            />
-            Refresh Graph
-          </button>
-        </div>
-      </div>
-
-      {/* MAIN LAYOUT */}
-      <div className="graph-content-layout">
-        {/* CANVAS VIEWPORT */}
-        <div className="graph-viewport-area">
-          <canvas
-            ref={canvasRef}
-            onClick={handleCanvasClick}
-            className="graph-canvas-element"
-          />
-
-          {/* LEGEND OVERLAY */}
-          <div className="graph-legend-card">
-            <div className="legend-title">Transfer Connections</div>
-            <div className="legend-items">
-              <div className="legend-row">
-                <span className="legend-indicator dist0" />
-                <span>dist = 0 (Same Hex / 0m walk)</span>
-              </div>
-              <div className="legend-row">
-                <span className="legend-indicator dist1" />
-                <span>dist = 1 (Neighbor Hex / ~300m walk)</span>
-              </div>
-              <div className="legend-row">
-                <span className="legend-indicator dist2" />
-                <span>dist = 2 (2 Rings / ~600m walk)</span>
-              </div>
+          <div className="graph-overlay graph-overlay--stats ui-floating">
+            <div className="graph-stat">
+              <span className="ui-stat-label">Routes</span>
+              <span className="graph-stat-value ui-num">{graphData.nodes?.length || 0}</span>
             </div>
-          </div>
-
-          {/* HUD BAR */}
-          <div className="graph-stats-hud">
-            <div className="graph-hud-pill">
-              <Layers size={14} color="#60a5fa" />
-              <span>
-                Total Routes: <strong>{graphData.nodes?.length || 0}</strong>
+            <div className="graph-stat">
+              <span className="ui-stat-label">Transfers</span>
+              <span className="graph-stat-value ui-num">{graphData.edges?.length || 0}</span>
+            </div>
+            <div className="graph-stat">
+              <span className="ui-stat-label">H3 resolution</span>
+              <span className="graph-stat-value ui-num">
+                9 <small>· 175 m cells</small>
               </span>
             </div>
-            <div className="graph-hud-pill">
-              <GitFork size={14} color="#10b981" />
-              <span>
-                Transfer Edges: <strong>{graphData.edges?.length || 0}</strong>
-              </span>
-            </div>
-            <div className="graph-hud-pill">
-              <Hexagon size={14} color="#facc15" />
-              <span>H3 Resolution: <strong>9 (~175m)</strong></span>
-            </div>
-          </div>
-        </div>
-
-        {/* SIDEBAR INSPECTOR */}
-        <div className="graph-sidebar-inspector">
-          <div className="sidebar-heading">
-            <GitFork size={15} color="#3b82f6" />
-            <span>Active Bus Routes</span>
           </div>
 
-          <div className="sidebar-routes-list">
-            {graphData.nodes.map((node) => {
-              const isSelected = selectedNode?.busId === node.busId;
-              return (
-                <div
-                  key={node.busId}
-                  onClick={() => setSelectedNode(node)}
-                  className={`sidebar-route-item ${isSelected ? "selected" : ""}`}
-                >
-                  <div className="route-item-header">
-                    <span
-                      className="route-pill-badge"
-                      style={{ background: node.color || "#3b82f6" }}
+          <div className="graph-overlay graph-overlay--legend ui-floating">
+            <div className="ui-eyebrow">Walk between routes</div>
+            <ul className="graph-legend">
+              <li>
+                <span className="graph-line is-d0" />
+                Same cell, no walk
+              </li>
+              <li>
+                <span className="graph-line is-d1" />
+                Next cell, about 300 m
+              </li>
+              <li>
+                <span className="graph-line is-d2" />
+                Two cells, about 600 m
+              </li>
+            </ul>
+          </div>
+
+          {!loading && graphData.nodes.length === 0 && (
+            <div className="graph-empty ui-empty">
+              <strong>No routes in the graph yet</strong>
+              <span>Register a bus or seed mock buses, then refresh</span>
+            </div>
+          )}
+        </main>
+
+        <aside className="graph-side">
+          <div className="graph-side-section">
+            <h2 className="ui-section-title">
+              Routes <span className="ui-muted ui-num">{graphData.nodes.length}</span>
+            </h2>
+            <ul className="graph-route-list">
+              {graphData.nodes.map((node) => {
+                const isSelected = selectedNode?.busId === node.busId;
+                return (
+                  <li key={node.busId}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedNode(node)}
+                      className={`graph-route ${isSelected ? "is-selected" : ""}`}
                     >
-                      Route {node.routeNumber}
-                    </span>
-                    <span className="route-hex-count">
-                      {node.totalHexagons} Hexagons
-                    </span>
-                  </div>
-                  <div className="route-item-terminals">
-                    {node.originCity} ➔ {node.destinationCity}
-                  </div>
-                </div>
-              );
-            })}
+                      <span className="ui-plate">{node.routeNumber}</span>
+                      <span className="graph-route-text">
+                        <span>
+                          {node.originCity} → {node.destinationCity}
+                        </span>
+                        <span className="ui-mono ui-muted">{node.totalHexagons} cells</span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
 
-          {/* SELECTED ROUTE DETAILS */}
           {selectedNode && (
-            <div className="route-detail-box">
-              <div className="sidebar-heading">
-                <Compass size={15} color="#facc15" />
-                <span>Route {selectedNode.routeNumber} Transfers</span>
-              </div>
-
-              <div style={{ fontSize: "0.82rem", color: "#cbd5e1" }}>
-                Connects to <strong>{selectedNodeTransfers.length}</strong> other
-                routes:
-              </div>
+            <div className="graph-side-section">
+              <h2 className="ui-section-title">
+                Transfers from <span className="ui-plate ui-plate--sm">{selectedNode.routeNumber}</span>
+              </h2>
 
               {selectedNodeTransfers.length > 0 ? (
-                <div className="transfers-sublist">
+                <ul className="graph-transfer-list">
                   {selectedNodeTransfers.map((edge, idx) => (
-                    <div key={idx} className="transfer-pill">
-                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <span style={{ fontWeight: 600 }}>
-                          ➔ Route {edge.toRouteNumber}
-                        </span>
-                      </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <span
-                          className={`transfer-badge dist${edge.distanceLevel}`}
-                        >
-                          {edge.distanceLevel === 0
-                            ? "Direct (0m)"
-                            : edge.distanceLevel === 1
-                            ? "Walk ~300m"
-                            : "Walk ~600m"}
-                        </span>
-                      </div>
-                    </div>
+                    <li key={idx} className="graph-transfer">
+                      <span className="ui-plate ui-plate--sm">{edge.toRouteNumber}</span>
+                      <span className="graph-transfer-walk">
+                        <span className={`graph-line is-d${edge.distanceLevel}`} />
+                        {edge.distanceLevel === 0 ? "No walk" : edge.distanceLevel === 1 ? "About 300 m" : "About 600 m"}
+                      </span>
+                    </li>
                   ))}
-                </div>
+                </ul>
               ) : (
-                <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                  No transfer intersections found within 2 rings.
-                </div>
+                <p className="ui-section-hint">No other route comes within two cells of this one</p>
               )}
             </div>
           )}
-        </div>
+        </aside>
       </div>
     </div>
   );

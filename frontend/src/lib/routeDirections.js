@@ -138,6 +138,40 @@ export async function computeRoadRoute(stopCoords) {
 }
 
 /**
+ * Road route from the public OSRM server, called from the browser.
+ * Fallback for when Google Routes is unavailable (e.g. daily quota exhausted).
+ * OSRM's "polyline" geometry uses the same precision-5 encoding as Google.
+ *
+ * @param {Array<{latitude: number, longitude: number}>} stopCoords
+ * @returns {Promise<{path, encodedPolyline, distanceMeters, durationMillis}>}
+ */
+export async function computeOsrmRoute(stopCoords) {
+  const valid = (stopCoords || []).filter((s) => {
+    const lat = Number(s?.latitude);
+    const lng = Number(s?.longitude);
+    return Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+  });
+  if (valid.length < 2) throw new Error("At least 2 valid stop coordinates are required.");
+
+  const coords = valid.map((s) => `${Number(s.longitude)},${Number(s.latitude)}`).join(";");
+  const url = `https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=polyline`;
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`OSRM returned ${resp.status}`);
+  const data = await resp.json();
+  const route = data?.routes?.[0];
+  if (data?.code !== "Ok" || !route?.geometry) throw new Error(`OSRM returned no route (${data?.code})`);
+
+  const path = decodePolyline(route.geometry);
+  if (path.length < 2) throw new Error("OSRM returned an empty road path.");
+  return {
+    path,
+    encodedPolyline: route.geometry,
+    distanceMeters: Math.round(Number(route.distance) || 0),
+    durationMillis: Math.round((Number(route.duration) || 0) * 1000),
+  };
+}
+
+/**
  * Encodes an array of {latitude, longitude} into Google's Encoded Polyline algorithm string.
  * Standalone implementation: zero external dependencies.
  * @param {Array<{latitude: number, longitude: number}>} points

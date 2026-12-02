@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { loadGoogleMaps } from "../lib/loadGoogleMaps";
+import { useTrafficEta } from "../hooks/useTrafficEta";
+import { computeJourneyTiming, getLegBoardProgress, pickBestVariant, rankJourneyPlans } from "../lib/journeyTiming";
 import { decodePolyline } from "../lib/routeDirections";
 import BusMap from "../components/common/BusMap";
 import { useWebSocket } from "../hooks/useWebSocket";
-import { BusFront, Route, Wrench, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { BusFront, Route, Wrench, ChevronLeft, ChevronRight } from "lucide-react";
+import useSheetDrag from "../hooks/useSheetDrag";
 import AppTopbar from "../components/common/AppTopbar";
 import { haversineDistanceMeters, getBusProgress, compareByProgress, withTrafficEta } from "../lib/busProgress";
 
@@ -20,6 +23,14 @@ export default function UserDashboard() {
 
   // Panel & Tab State
   const [isRoutePanelOpen, setIsRoutePanelOpen] = useState(true);
+  const panelRef = useRef(null);
+  const sheetDragHandlers = useSheetDrag({
+    sheetRef: panelRef,
+    open: isRoutePanelOpen,
+    setOpen: setIsRoutePanelOpen,
+    peekPx: 64,
+    enabled: () => window.matchMedia("(max-width: 768px)").matches,
+  });
   const [activeTab, setActiveTab] = useState("bus");
 
   // Route State
@@ -29,9 +40,6 @@ export default function UserDashboard() {
   const [showH3Hexagons, setShowH3Hexagons] = useState(true);
   const [devMode, setDevMode] = useState(false);
   const [devMenuOpen, setDevMenuOpen] = useState(false);
-  // Traffic-aware arrival for the opened bus: { key, minutes, remainingMetersAtRequest }
-  const [trafficEta, setTrafficEta] = useState(null);
-  const lastTrafficRequestRef = useRef({ key: "", at: 0 });
 
   // Compute multi-level H3 hexagons (dist0, dist1, dist2) for the currently selected route
   const h3Layers = useMemo(() => {
@@ -72,6 +80,12 @@ export default function UserDashboard() {
   const [journeyError, setJourneyError] = useState(null);
   const [selectedJourneyPlan, setSelectedJourneyPlan] = useState(null);
   const [sortBy, setSortBy] = useState("RECOMMENDED");
+  const [nowMs, setNowMs] = useState(() => Date.now()); // clock for journey timings
+  // Bumped only when the passenger picks a bus or an option, so the map fits the route then and
+  // never on its own (setting points, auto-selection and live bus switches leave the view alone).
+  const [mapFitKey, setMapFitKey] = useState(0);
+  const busesByIdRef = useRef(new Map()); // latest live buses, for choosing the best option when results arrive
+  const chosenJourneyPlansRef = useRef([]); // latest ranked options, for re-selecting on tab change
   const [selectedDirectRoute, setSelectedDirectRoute] = useState(null); // Backward compatibility for dev metrics
 
   // 1. Load Initial Bus Origin / Destination Cities from DB
@@ -295,6 +309,7 @@ export default function UserDashboard() {
   };
 
   const handleSelectBus = (bus) => {
+    setMapFitKey((k) => k + 1);
     setSelectedBus(bus);
     setSelectedRoute(null);
     setRouteError(null);
@@ -503,10 +518,12 @@ export default function UserDashboard() {
       setSelectedRoute(null);
     } else if (tab === "journey") {
       setSelectedBus(null);
-      if (selectedJourneyPlan) {
-        handleSelectJourneyPlan(selectedJourneyPlan);
-      } else if (journeyPlans.length > 0) {
-        handleSelectJourneyPlan(journeyPlans[0]);
+      const ranked = chosenJourneyPlansRef.current;
+      const current = selectedJourneyPlan && ranked.find((p) => p.id === selectedJourneyPlan.id);
+      if (current) {
+        handleSelectJourneyPlan(current);
+      } else if (ranked.length > 0) {
+        handleSelectJourneyPlan(ranked[0]);
       } else {
         setSelectedRoute(null);
       }
@@ -864,11 +881,20 @@ export default function UserDashboard() {
         if (!isMounted) return;
 
         const results = Array.isArray(options) ? options : [];
+        setNowMs(Date.now());
         setJourneyPlans(results);
         setJourneyLoading(false);
 
         if (results.length > 0) {
-          handleSelectJourneyPlan(results[0]);
+          // Select the option that ranks first on live reachability, as the list will show it.
+          const now = Date.now();
+          const ranked = rankJourneyPlans(
+            results
+              .map((plan) => pickBestVariant(plan, busesByIdRef.current, now))
+              .filter((plan) => !plan.busesGone),
+            sortBy
+          );
+          handleSelectJourneyPlan(ranked[0] || null);
         } else {
           setSelectedJourneyPlan(null);
           setSelectedDirectRoute(null);
@@ -997,67 +1023,116 @@ export default function UserDashboard() {
 
   // 11. Traffic-aware ETA from Google for the opened bus while it is still on its way.
   // Distance-based progress stays the source of truth for passed / arriving.
-  const TRAFFIC_REFRESH_MS = 20000;
   const stopPoint = selectedBusProgress.stopPoint;
   const trafficKey =
     selectedBus && stopPoint ? `${selectedBus.id}|${stopPoint.latitude},${stopPoint.longitude}` : "";
   const isOnItsWay = selectedBusProgress.status === "approaching" || selectedBusProgress.status === "soon";
 
+  const trafficEta = useTrafficEta({
+    key: trafficKey,
+    liveBus: liveSelectedBus,
+    stopPoint,
+    remainingMeters: selectedBusProgress.remainingMeters,
+    enabled: isOnItsWay && Boolean(liveSelectedBus),
+  });
+
+  const openedBusProgress = useMemo(
+    () => (trafficEta ? withTrafficEta(selectedBusProgress, trafficEta) : selectedBusProgress),
+    [selectedBusProgress, trafficEta]
+  );
+
+  // 12. Journey options: for each one, pick the earliest bus combination the passenger can still
+  // catch in sequence, then rank reachable options first. Refreshed on every live tick.
+  const busesById = useMemo(() => new Map(buses.map((b) => [b.id, b])), [buses]);
   useEffect(() => {
-    if (!isOnItsWay || !trafficKey || !liveSelectedBus) return;
+    busesByIdRef.current = busesById;
+  }, [busesById]);
 
-    const now = Date.now();
-    const last = lastTrafficRequestRef.current;
-    if (last.key === trafficKey && now - last.at < TRAFFIC_REFRESH_MS) return;
-    lastTrafficRequestRef.current = { key: trafficKey, at: now };
-
-    let isMounted = true;
-    const remainingMetersAtRequest = selectedBusProgress.remainingMeters;
-    const origin = { lat: Number(liveSelectedBus.latitude), lng: Number(liveSelectedBus.longitude) };
-    const destination = { lat: stopPoint.latitude, lng: stopPoint.longitude };
-
-    (async () => {
-      try {
-        const googleMaps = await loadGoogleMaps();
-        const { Route: GoogleRoute } = await googleMaps.importLibrary("routes");
-        const result = await GoogleRoute.computeRoutes({
-          origin,
-          destination,
-          travelMode: "DRIVING",
-          routingPreference: "TRAFFIC_AWARE",
-          fields: ["durationMillis"],
-        });
-        const durationMillis = Number(result?.routes?.[0]?.durationMillis);
-        if (!isMounted) return;
-        if (!Number.isFinite(durationMillis) || durationMillis <= 0) {
-          setTrafficEta(null);
-          return;
-        }
-        setTrafficEta({
-          key: trafficKey,
-          minutes: durationMillis / 60000,
-          remainingMetersAtRequest,
-        });
-      } catch (error) {
-        // Fall back to the distance-based estimate.
-        console.warn("Traffic-aware ETA unavailable:", error);
-        if (isMounted) setTrafficEta(null);
-      }
-    })();
-
+  // Clock for the timeline; live bus ticks refresh the ETAs, this keeps clock times and schedules current.
+  const hasJourneyPlans = activeTab === "journey" && journeyPlans.length > 0;
+  useEffect(() => {
+    if (!hasJourneyPlans) return;
+    const tick = () => setNowMs(Date.now());
+    const first = setTimeout(tick, 0); // catch up straight away when plans become visible
+    const id = setInterval(tick, 10000);
     return () => {
-      isMounted = false;
+      clearTimeout(first);
+      clearInterval(id);
     };
-    // Re-evaluate as the bus moves; the ref throttles actual requests.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOnItsWay, trafficKey, liveSelectedBus?.latitude, liveSelectedBus?.longitude]);
+  }, [hasJourneyPlans]);
 
-  const openedBusProgress = useMemo(() => {
-    // Only use a traffic estimate made for this bus and this stop.
-    return trafficEta && trafficEta.key === trafficKey
-      ? withTrafficEta(selectedBusProgress, trafficEta)
-      : selectedBusProgress;
-  }, [selectedBusProgress, trafficEta, trafficKey]);
+  // Variant choice and ranking use the distance-based estimates only, so traffic can't feed back into them.
+  // Options whose buses have all passed (or will pass before the passenger gets there) are dropped.
+  const { chosenJourneyPlans, goneJourneyPlanCount } = useMemo(() => {
+    const picked = journeyPlans.map((plan) => pickBestVariant(plan, busesById, nowMs));
+    const visible = picked.filter((plan) => !plan.busesGone);
+    return {
+      chosenJourneyPlans: rankJourneyPlans(visible, sortBy),
+      goneJourneyPlanCount: picked.length - visible.length,
+    };
+  }, [journeyPlans, busesById, nowMs, sortBy]);
+  useEffect(() => {
+    chosenJourneyPlansRef.current = chosenJourneyPlans;
+  }, [chosenJourneyPlans]);
+
+  const selectedChosenPlan = useMemo(
+    () => (selectedJourneyPlan ? chosenJourneyPlans.find((p) => p.id === selectedJourneyPlan.id) || null : null),
+    [chosenJourneyPlans, selectedJourneyPlan]
+  );
+
+  // When the selected option switches to another bus (e.g. its bus passed and the next one takes over),
+  // redraw the map for the new bus legs.
+  // If the selected option disappears (its buses have gone), move to the best remaining one.
+  const selectedChosenVariantKey = selectedChosenPlan?.variantKey;
+  const selectedPlanGone = Boolean(selectedJourneyPlan) && !selectedChosenPlan;
+  useEffect(() => {
+    if (activeTab !== "journey" || !selectedJourneyPlan) return;
+    if (!selectedChosenPlan) {
+      if (journeyPlans.length > 0) handleSelectJourneyPlan(chosenJourneyPlans[0] || null);
+      return;
+    }
+    if (selectedChosenVariantKey === selectedJourneyPlan.variantKey) return;
+    handleSelectJourneyPlan(selectedChosenPlan);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, selectedChosenVariantKey, selectedPlanGone]);
+
+  const handleUserSelectJourneyPlan = (plan) => {
+    setMapFitKey((k) => k + 1);
+    handleSelectJourneyPlan(plan);
+  };
+
+  // Traffic-aware arrival only for the first bus of the selected option (keeps Google usage low).
+  const journeyTrafficTarget = useMemo(() => {
+    if (activeTab !== "journey" || !selectedChosenPlan) return null;
+    const leg = (selectedChosenPlan.legs || []).find((l) => l.legType !== "WALK");
+    if (!leg) return null;
+    const bus = busesById.get(leg.busId);
+    const progress = getLegBoardProgress(leg, bus);
+    if (!progress || (progress.status !== "approaching" && progress.status !== "soon")) return null;
+    return {
+      key: `journey|${selectedChosenPlan.id}|${leg.busId}|${leg.fromLat},${leg.fromLng}`,
+      planId: selectedChosenPlan.id,
+      bus,
+      progress,
+    };
+  }, [activeTab, selectedChosenPlan, busesById]);
+
+  const journeyTrafficEta = useTrafficEta({
+    key: journeyTrafficTarget?.key || "",
+    liveBus: journeyTrafficTarget?.bus,
+    stopPoint: journeyTrafficTarget?.progress.stopPoint,
+    remainingMeters: journeyTrafficTarget?.progress.remainingMeters,
+    enabled: Boolean(journeyTrafficTarget),
+  });
+
+  const timedJourneyPlans = useMemo(() => {
+    if (!journeyTrafficEta || !journeyTrafficTarget) return chosenJourneyPlans;
+    return chosenJourneyPlans.map((plan) =>
+      plan.id === journeyTrafficTarget.planId
+        ? { ...plan, timing: computeJourneyTiming(plan, busesById, nowMs, { trafficEta: journeyTrafficEta }) }
+        : plan
+    );
+  }, [chosenJourneyPlans, journeyTrafficEta, journeyTrafficTarget, busesById, nowMs]);
 
   // The list uses the refined estimate for the opened bus so both views agree.
   const listBuses = useMemo(() => {
@@ -1076,22 +1151,40 @@ export default function UserDashboard() {
 
   return (
     <div className="passenger-shell">
-      <AppTopbar connection={status}>
-        <button
-          type="button"
-          onClick={() => setIsRoutePanelOpen((prev) => !prev)}
-          className="ui-icon-btn"
-          aria-label={isRoutePanelOpen ? "Hide planner" : "Show planner"}
-          aria-pressed={isRoutePanelOpen}
-          title={isRoutePanelOpen ? "Hide planner" : "Show planner"}
-        >
-          {isRoutePanelOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
-        </button>
-      </AppTopbar>
+      <AppTopbar connection={status} />
 
       <div className="passenger-body">
-        <aside className={`passenger-panel ${isRoutePanelOpen ? "" : "is-collapsed"}`} aria-label="Trip planner">
-          <div className="passenger-panel-head">
+        <aside
+          ref={panelRef}
+          id="trip-planner-panel"
+          className={`passenger-panel ${isRoutePanelOpen ? "" : "is-collapsed"}`}
+          aria-label="Trip planner"
+        >
+          {/* Desktop: a tab on the panel's edge folds it away and brings it back */}
+          <button
+            type="button"
+            className="passenger-panel-edge"
+            onClick={() => setIsRoutePanelOpen((prev) => !prev)}
+            aria-controls="trip-planner-panel"
+            aria-expanded={isRoutePanelOpen}
+            aria-label={isRoutePanelOpen ? "Hide planner" : "Show planner"}
+            title={isRoutePanelOpen ? "Hide planner" : "Show planner"}
+          >
+            {isRoutePanelOpen ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
+          </button>
+
+          {/* Phones: the head is the drawer handle; drag it down to close, up to open */}
+          <div className="passenger-panel-head" {...sheetDragHandlers}>
+            <button
+              type="button"
+              className="passenger-panel-grabber"
+              onClick={() => setIsRoutePanelOpen((prev) => !prev)}
+              aria-controls="trip-planner-panel"
+              aria-expanded={isRoutePanelOpen}
+              aria-label={isRoutePanelOpen ? "Close planner" : "Open planner"}
+            >
+              <span aria-hidden="true" />
+            </button>
             <div className="ui-segmented" role="tablist">
               <button
                 type="button"
@@ -1185,11 +1278,12 @@ export default function UserDashboard() {
                 handleClearJourney={handleClearJourney}
                 pinPickerMode={pinPickerMode}
                 setPinPickerMode={setPinPickerMode}
-                journeyPlans={journeyPlans}
+                journeyPlans={timedJourneyPlans}
                 journeyLoading={journeyLoading}
                 journeyError={journeyError}
                 selectedJourneyPlan={selectedJourneyPlan}
-                handleSelectJourneyPlan={handleSelectJourneyPlan}
+                handleSelectJourneyPlan={handleUserSelectJourneyPlan}
+                goneOptionCount={goneJourneyPlanCount}
                 sortBy={sortBy}
                 setSortBy={setSortBy}
               />
@@ -1208,9 +1302,7 @@ export default function UserDashboard() {
                 ? []
                 : activeTab === "journey" && selectedJourneyPlan
                 ? buses.filter((b) =>
-                    selectedJourneyPlan.legs?.some(
-                      (l) => l.busId === b.id || l.routeNumber === b.routeNumber
-                    )
+                    (selectedChosenPlan || selectedJourneyPlan).legs?.some((l) => l.busId === b.id)
                   )
                 : listBuses.filter((b) => b.hasLiveLocation && b.progress?.status !== "passed")
             }
@@ -1224,6 +1316,7 @@ export default function UserDashboard() {
             onDropoffPinned={handleDropoffPinned}
             directJourney={selectedDirectRoute}
             devMode={devMode}
+            fitRequestKey={mapFitKey}
           />
 
           {showDevControls && (

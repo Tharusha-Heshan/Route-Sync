@@ -19,12 +19,6 @@ public class MockBusSimulationWorker {
 
     private static final Logger log = LoggerFactory.getLogger(MockBusSimulationWorker.class);
 
-    private static final List<String> MOCK_BUS_IDS = List.of(
-            "MOCK-BUS-138",
-            "MOCK-BUS-176",
-            "MOCK-BUS-154"
-    );
-
     private final BusRepository busRepository;
     private final BusSimulationService simulationService;
 
@@ -104,10 +98,21 @@ public class MockBusSimulationWorker {
     }
 
     private synchronized void initializeMockBuses() {
-        List<Bus> allBuses = busRepository.findAll();
-        for (Bus bus : allBuses) {
-            if (bus.getId() != null && bus.getId().startsWith("MOCK-BUS-")) {
-                registerMockBusInSimulation(bus);
+        // Buses sharing a route start evenly spaced along it (at 1/2n, 3/2n, ...) so they run with
+        // realistic gaps between them instead of bunching up.
+        Map<String, List<Bus>> byRoute = new java.util.TreeMap<>();
+        for (Bus bus : busRepository.findAll()) {
+            if (bus.isMock() && bus.isActive()) {
+                String key = bus.getRouteNumber() + "|" + bus.getRoutePolyline();
+                byRoute.computeIfAbsent(key, k -> new java.util.ArrayList<>()).add(bus);
+            }
+        }
+
+        for (List<Bus> group : byRoute.values()) {
+            group.sort(java.util.Comparator.comparing(Bus::getId));
+            for (int k = 0; k < group.size(); k++) {
+                Double fraction = group.size() > 1 ? (k + 0.5) / group.size() : null;
+                registerMockBusInSimulation(group.get(k), fraction);
             }
         }
 
@@ -118,6 +123,11 @@ public class MockBusSimulationWorker {
     }
 
     public synchronized void registerMockBusInSimulation(Bus bus) {
+        registerMockBusInSimulation(bus, null);
+    }
+
+    /** @param startFraction where along the route to start (0..1), or null for a position derived from the id */
+    private void registerMockBusInSimulation(Bus bus, Double startFraction) {
         if (bus == null || !bus.isActive()) {
             return;
         }
@@ -128,7 +138,9 @@ public class MockBusSimulationWorker {
         }
 
         int startIndex = 0;
-        if (decodedPath.size() > 5) {
+        if (startFraction != null) {
+            startIndex = Math.min(decodedPath.size() - 1, (int) Math.floor(startFraction * decodedPath.size()));
+        } else if (decodedPath.size() > 5) {
             startIndex = Math.abs(bus.getId().hashCode()) % decodedPath.size();
         }
 

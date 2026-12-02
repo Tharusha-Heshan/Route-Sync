@@ -316,7 +316,7 @@ public class TransitGraphService {
      * 1. Decoded from routePolyline
      * 2. Fallback: origin, waypoints, destination
      */
-    private List<PolylineDecoder.LatLng> resolvePolylinePoints(Bus bus) {
+    public List<PolylineDecoder.LatLng> resolvePolylinePoints(Bus bus) {
         if (bus == null) return Collections.emptyList();
         List<PolylineDecoder.LatLng> coords = new ArrayList<>();
 
@@ -846,28 +846,53 @@ public class TransitGraphService {
             );
         }
 
-        // 4. Deduplicate plans by route sequence (e.g. Route 100 or Route 100->Route 138)
-        Map<String, JourneyPlan> uniquePlans = new HashMap<>();
+        // 4. Group plans by route sequence (e.g. Route 100 or Route 100->Route 138).
+        // Several buses can run the same routes: keep each bus combination as an alternative so the
+        // client can pick the earliest one the passenger can actually catch.
+        Map<String, Map<String, JourneyPlan>> variantsByTitle = new LinkedHashMap<>();
         for (JourneyPlan plan : allPlans) {
-            String key = plan.getTitle();
-            if (!uniquePlans.containsKey(key)) {
-                uniquePlans.put(key, plan);
-            } else {
-                JourneyPlan existing = uniquePlans.get(key);
-                if (plan.getTotalWalkMeters() < existing.getTotalWalkMeters() - 50 ||
-                    (Math.abs(plan.getTotalWalkMeters() - existing.getTotalWalkMeters()) <= 50 &&
-                     plan.getTotalDurationMinutes() < existing.getTotalDurationMinutes())) {
-                    uniquePlans.put(key, plan);
-                }
-            }
+            Map<String, JourneyPlan> variants = variantsByTitle.computeIfAbsent(plan.getTitle(), k -> new LinkedHashMap<>());
+            variants.merge(plan.getVariantKey(), plan, (existing, candidate) -> isBetterPlan(candidate, existing) ? candidate : existing);
         }
 
-        results.addAll(uniquePlans.values());
+        for (Map<String, JourneyPlan> variants : variantsByTitle.values()) {
+            JourneyPlan representative = null;
+            for (JourneyPlan v : variants.values()) {
+                if (representative == null || isBetterPlan(v, representative)) representative = v;
+            }
+            if (representative == null) continue;
+
+            List<JourneyPlan> alternatives = new ArrayList<>(variants.values());
+            alternatives.sort(Comparator
+                    .comparingInt(JourneyPlan::getTotalWalkMeters)
+                    .thenComparingInt(JourneyPlan::getTotalDurationMinutes));
+            if (alternatives.size() > MAX_PLAN_VARIANTS) {
+                alternatives = new ArrayList<>(alternatives.subList(0, MAX_PLAN_VARIANTS));
+                if (!alternatives.contains(representative)) alternatives.set(MAX_PLAN_VARIANTS - 1, representative);
+            }
+
+            // Variants are sent without their own alternatives; the representative carries the list.
+            List<JourneyPlan> copies = new ArrayList<>();
+            for (JourneyPlan v : alternatives) {
+                copies.add(v.toBuilder().alternatives(null).build());
+            }
+            representative.setAlternatives(copies);
+            results.add(representative);
+        }
 
         // 5. Rank and Sort
         sortJourneyPlans(results, sortBy);
 
         return results;
+    }
+
+    private static final int MAX_PLAN_VARIANTS = 15;
+
+    /** Same preference the old de-duplication used: clearly less walking, else similar walking and shorter. */
+    private static boolean isBetterPlan(JourneyPlan candidate, JourneyPlan existing) {
+        return candidate.getTotalWalkMeters() < existing.getTotalWalkMeters() - 50 ||
+                (Math.abs(candidate.getTotalWalkMeters() - existing.getTotalWalkMeters()) <= 50 &&
+                        candidate.getTotalDurationMinutes() < existing.getTotalDurationMinutes());
     }
 
     private static class TransferCandidate {
@@ -1226,7 +1251,8 @@ public class TransitGraphService {
             }
 
             if (bestAlightVertex >= 0) {
-                if (isHopSequenceSpatialProgressValid(currentHops, currentNode, currentBoardVertex, bestAlightVertex, destLat, destLng)) {
+                if (isHopSequenceSpatialProgressValid(currentHops, currentNode, currentBoardVertex, bestAlightVertex, destLat, destLng)
+                        && !hasRedundantEarlierRide(currentHops, currentNode, currentBoardVertex, bestAlightVertex, originLat, originLng)) {
                     JourneyPlan plan = buildUnifiedJourneyPlan(
                             currentHops,
                             currentNode,
@@ -1297,6 +1323,94 @@ public class TransitGraphService {
                 currentHops.remove(currentHops.size() - 1);
             }
         }
+    }
+
+    // A later bus that passes this close to where the passenger already was (downstream of where they board it)
+    // makes the earlier rides pointless: they could have boarded that bus right there.
+    private static final double REDUNDANT_RIDE_ORIGIN_MIN_M = 400.0;
+    private static final double REDUNDANT_RIDE_ORIGIN_MAX_M = 600.0;
+    private static final double REDUNDANT_RIDE_STOP_M = 300.0;
+
+    /**
+     * True when some bus in the chain could have been boarded directly from an earlier point of the
+     * journey, so the rides before it only double back to catch it. Example on a road A-B-C: from B,
+     * "bus2 B->A, then bus1 A->C" is redundant because bus1 itself passes B on its way to C.
+     *
+     * Only the part of the later bus's ride after its boarding point and before its alighting point is
+     * checked: if it passes the earlier point before the transfer, catching it via the transfer can be
+     * a real chase and is left alone.
+     */
+    private boolean hasRedundantEarlierRide(
+            List<TransitHopSpec> previousHops,
+            RouteNode finalNode, int finalBoardVertex, int finalAlightVertex,
+            double originLat, double originLng
+    ) {
+        if (previousHops.isEmpty()) return false;
+
+        int legCount = previousHops.size() + 1;
+        List<RouteNode> legNodes = new ArrayList<>(legCount);
+        int[] boards = new int[legCount];
+        int[] alights = new int[legCount];
+        for (int i = 0; i < previousHops.size(); i++) {
+            TransitHopSpec hop = previousHops.get(i);
+            legNodes.add(hop.fromNode);
+            boards[i] = hop.boardVertex;
+            alights[i] = hop.alightVertex;
+        }
+        legNodes.add(finalNode);
+        boards[legCount - 1] = finalBoardVertex;
+        alights[legCount - 1] = finalAlightVertex;
+
+        List<List<PolylineDecoder.LatLng>> polys = new ArrayList<>(legCount);
+        for (RouteNode node : legNodes) {
+            List<PolylineDecoder.LatLng> poly = resolvePolylinePointsForNode(node);
+            if (poly == null || poly.isEmpty()) return false;
+            polys.add(poly);
+        }
+
+        // Boarding point of each leg: where the passenger stood waiting for that bus.
+        List<PolylineDecoder.LatLng> boardCoords = new ArrayList<>(legCount);
+        for (int i = 0; i < legCount; i++) {
+            int b = boards[i];
+            if (b < 0 || b >= polys.get(i).size()) return false;
+            boardCoords.add(polys.get(i).get(b));
+        }
+
+        // Walking a bit further than the plan already does to its first stop is fine to skip a bus ride.
+        PolylineDecoder.LatLng firstBoard = boardCoords.get(0);
+        double pickupWalk = haversineMeters(originLat, originLng, firstBoard.latitude(), firstBoard.longitude());
+        double originLimit = Math.min(REDUNDANT_RIDE_ORIGIN_MAX_M, Math.max(REDUNDANT_RIDE_ORIGIN_MIN_M, pickupWalk + 150.0));
+
+        for (int j = 1; j < legCount; j++) {
+            List<PolylineDecoder.LatLng> poly = polys.get(j);
+            String dir = legNodes.get(j).getTravelDirection();
+
+            if (ridePassesNear(poly, dir, boards[j], alights[j], originLat, originLng, originLimit)) {
+                return true;
+            }
+            for (int k = 0; k < j; k++) {
+                PolylineDecoder.LatLng p = boardCoords.get(k);
+                if (ridePassesNear(poly, dir, boards[j], alights[j], p.latitude(), p.longitude(), REDUNDANT_RIDE_STOP_M)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Whether the ride strictly after boardVertex and before alightVertex passes a boardable point within maxMeters. */
+    private boolean ridePassesNear(List<PolylineDecoder.LatLng> poly, String dir, int boardVertex, int alightVertex,
+                                   double lat, double lng, double maxMeters) {
+        if (!isDownstreamVertex(dir, boardVertex, alightVertex)) return false;
+        int step = "REVERSE".equalsIgnoreCase(dir) ? -1 : 1;
+        for (int v = boardVertex + step; v != alightVertex && v >= 0 && v < poly.size(); v += step) {
+            PolylineDecoder.LatLng pt = poly.get(v);
+            if (haversineMeters(lat, lng, pt.latitude(), pt.longitude()) <= maxMeters
+                    && !isRestrictedExpresswayVertex(poly, v, dir)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isHopSequenceSpatialProgressValid(
@@ -1422,6 +1536,9 @@ public class TransitGraphService {
                     .polyline(PolylineDecoder.encode(rideSlice))
                     .startPolylineIndex(hop.boardVertex)
                     .endPolylineIndex(hop.alightVertex)
+                    .nextDepartureTime(busEntity != null ? busEntity.getNextDepartureTime() : null)
+                    .nextTripDirection(busEntity != null ? busEntity.getNextTripDirection() : null)
+                    .metersFromRouteStart(metersFromRouteStart(hopPoly, hop.fromNode.getTravelDirection(), hop.boardVertex))
                     .build());
 
             TransferCandidate transfer = hop.transfer;
@@ -1490,6 +1607,9 @@ public class TransitGraphService {
                 .polyline(PolylineDecoder.encode(finalRideSlice))
                 .startPolylineIndex(finalBoardVertex)
                 .endPolylineIndex(finalAlightVertex)
+                .nextDepartureTime(finalBusEntity != null ? finalBusEntity.getNextDepartureTime() : null)
+                .nextTripDirection(finalBusEntity != null ? finalBusEntity.getNextTripDirection() : null)
+                .metersFromRouteStart(metersFromRouteStart(finalPoly, finalNode.getTravelDirection(), finalBoardVertex))
                 .build());
 
         // Final Walk Leg to Destination
@@ -1547,8 +1667,14 @@ public class TransitGraphService {
             summary = transfers + " transfers (" + totalTransferWalkMeters + "m walk)";
         }
 
+        String variantKey = legs.stream()
+                .filter(l -> "TRANSIT".equals(l.getLegType()))
+                .map(JourneyLeg::getBusId)
+                .collect(java.util.stream.Collectors.joining(">"));
+
         return JourneyPlan.builder()
                 .id(id)
+                .variantKey(variantKey)
                 .title(title)
                 .summary(summary)
                 .transfers(transfers)
@@ -1711,6 +1837,16 @@ public class TransitGraphService {
     /**
      * Computes road distance along a polyline slice.
      */
+    /**
+     * Road distance from where the bus starts its trip to the given vertex, following the travel
+     * direction (REVERSE buses start at the last stored vertex).
+     */
+    private int metersFromRouteStart(List<PolylineDecoder.LatLng> poly, String travelDirection, int vertex) {
+        if (poly == null || poly.size() < 2 || vertex < 0) return 0;
+        int startIndex = "REVERSE".equalsIgnoreCase(travelDirection) ? poly.size() - 1 : 0;
+        return (int) Math.round(computePolylineDistanceMeters(slicePolyline(poly, startIndex, vertex)));
+    }
+
     private double computePolylineDistanceMeters(List<PolylineDecoder.LatLng> points) {
         if (points == null || points.size() < 2) return 0.0;
         double total = 0.0;

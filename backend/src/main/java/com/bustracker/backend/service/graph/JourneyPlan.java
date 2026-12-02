@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.util.List;
 
 @Data
-@Builder
+@Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
 public class JourneyPlan {
@@ -25,4 +25,11 @@ public class JourneyPlan {
     // Direct helper accessors for 0-transfer compatibility with UI
     private String primaryRouteNumber;
     private String primaryColor;
+
+    // Bus ids of the transit legs joined by ">", identifies this bus combination
+    private String variantKey;
+
+    // Every bus combination for the same route sequence (null on the variants themselves).
+    // The client picks the earliest reachable one from live positions and schedules.
+    private List<JourneyPlan> alternatives;
 }

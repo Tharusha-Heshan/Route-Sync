@@ -21,7 +21,7 @@ export const SOON_MINUTES = 5; // warn when the bus is this close in time
 const STOP_TOLERANCE_M = 60; // GPS jitter allowance around the stop
 const PASSENGER_ROUTE_LIMIT_M = 1000; // same limit as the "far from this route" warning
 const BUS_ROUTE_LIMIT_M = 300; // beyond this the bus position on the route is unclear
-const DEFAULT_SPEED_KMH = 20; // typical city bus average when live speed is unusable
+export const DEFAULT_SPEED_KMH = 20; // typical city bus average when live speed is unusable
 const MIN_SPEED_KMH = 12;
 const MAX_SPEED_KMH = 50;
 
@@ -107,7 +107,7 @@ export function nearestOnPath(points, lat, lng) {
   return { index, distanceMeters };
 }
 
-function busSpeedKmh(bus) {
+export function busSpeedKmh(bus) {
   const speed = Number(bus.speed);
   if (Number.isFinite(speed) && speed > 8) {
     return Math.min(MAX_SPEED_KMH, Math.max(MIN_SPEED_KMH, speed));

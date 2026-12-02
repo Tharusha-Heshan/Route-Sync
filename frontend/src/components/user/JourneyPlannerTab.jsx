@@ -7,10 +7,14 @@ import {
   Footprints,
   ChevronDown,
   ChevronRight,
+  ArrowRight,
   X,
   Route,
+  Flag,
 } from "lucide-react";
 import NominatimPlacePicker from "../common/NominatimPlacePicker";
+import { SOON_MINUTES } from "../../lib/busProgress";
+import { BLOCKING_STATUSES, clockAt, formatClock, formatWait } from "../../lib/journeyTiming";
 
 const SORT_OPTIONS = [
   { value: "RECOMMENDED", label: "Recommended" },
@@ -27,6 +31,126 @@ function formatDistance(meters) {
 function transferLabel(n) {
   if (n === 0) return "Direct";
   return n === 1 ? "1 transfer" : `${n} transfers`;
+}
+
+const BLOCKING = BLOCKING_STATUSES;
+
+/** Headline status of the first bus, in the same style as the Find a bus list. */
+function FirstBusTag({ firstBus, departAt }) {
+  if (!firstBus) return null;
+  const route = firstBus.routeNumber;
+  switch (firstBus.status) {
+    case "arriving":
+      return <span className="ui-tag ui-tag--accent"><span className="ui-dot ui-dot--live" />{route} arriving</span>;
+    case "live":
+      return (
+        <span className={`ui-tag ${firstBus.busEtaMin <= SOON_MINUTES ? "ui-tag--accent" : ""}`}>
+          <span className="ui-dot ui-dot--live" />
+          {route} in <span className="ui-num">{Math.round(firstBus.busEtaMin)} min</span>
+        </span>
+      );
+    case "scheduled":
+      return (
+        <span className="ui-tag">
+          {route} ~<span className="ui-num">{clockAt(departAt, firstBus.busEtaMin)}</span> (scheduled)
+        </span>
+      );
+    case "passed":
+      return <span className="ui-tag ui-tag--negative">{route} already passed</span>;
+    case "will-miss":
+      return <span className="ui-tag ui-tag--negative">{route} gets there before you</span>;
+    case "other-direction":
+      return <span className="ui-tag ui-tag--negative">{route} is running the other way</span>;
+    case "unavailable":
+      return <span className="ui-tag ui-tag--negative">No {route} running now</span>;
+    default:
+      return null;
+  }
+}
+
+function LeaveTag({ timing }) {
+  if (!timing || timing.blocked || timing.leaveInMin == null) return null;
+  return timing.leaveInMin <= 0 ? (
+    <span className="ui-tag ui-tag--accent">Leave now</span>
+  ) : (
+    <span className="ui-tag">
+      Leave in <span className="ui-num">{formatWait(timing.leaveInMin)}</span>
+    </span>
+  );
+}
+
+/** First line under a bus step: when the bus reaches the boarding point and the wait. */
+function BoardingLine({ leg, t, departAt }) {
+  const route = leg.routeNumber;
+  switch (t?.status) {
+    case "arriving":
+      return <span className="plan-step-sub plan-step-live">Bus is at the stop now</span>;
+    case "live":
+      return (
+        <span className="plan-step-sub plan-step-live">
+          Arrives ~<span className="ui-num">{clockAt(departAt, t.busEtaMin)}</span> (in{" "}
+          <span className="ui-num">{Math.round(t.busEtaMin)} min</span>)
+          {t.waitMin >= 1 && (
+            <>
+              {" "}· wait <span className="ui-num">{formatWait(t.waitMin)}</span>
+            </>
+          )}
+          {t.source === "traffic" && " · with traffic"}
+        </span>
+      );
+    case "scheduled":
+      return (
+        <span className="plan-step-sub">
+          Leaves its first stop at <span className="ui-num">{t.departure}</span>, here ~
+          <span className="ui-num">{clockAt(departAt, t.busEtaMin)}</span>
+          {t.waitMin >= 1 && (
+            <>
+              {" "}· wait <span className="ui-num">{formatWait(t.waitMin)}</span>
+            </>
+          )}
+        </span>
+      );
+    case "passed":
+      return <span className="plan-step-sub plan-step-warn">{route} has already passed this stop</span>;
+    case "will-miss":
+      return (
+        <span className="plan-step-sub plan-step-warn">
+          {route} reaches this stop ~<span className="ui-num">{t.earlyByMin} min</span> before you
+        </span>
+      );
+    case "other-direction":
+      return <span className="plan-step-sub plan-step-warn">{route} is running the other way right now</span>;
+    case "unavailable":
+      return (
+        <span className="plan-step-sub plan-step-warn">
+          No {route} is live or due to leave, so this leg can't be timed
+        </span>
+      );
+    default:
+      return null;
+  }
+}
+
+/** The runner-up bus combination: what to take if the passenger misses the chosen bus. */
+function NextBusHint({ plan }) {
+  const next = plan.nextVariant;
+  const timing = plan.timing;
+  if (!next || !timing || timing.blocked) return null;
+  // First leg that uses a different bus than the chosen combination.
+  const idx = (next.legs || []).findIndex(
+    (l, i) => l.legType !== "WALK" && l.busId !== plan.legs?.[i]?.busId
+  );
+  if (idx < 0) return null;
+  const leg = next.legs[idx];
+  const t = next.timing.legs[idx];
+  if (t?.busEtaMin == null) return null;
+  return (
+    <p className="plan-next">
+      If you miss it: next <span className="ui-plate ui-plate--sm">{leg.routeNumber}</span> reaches{" "}
+      {leg.fromName} ~<span className="ui-num">{clockAt(next.timing.departAt, t.busEtaMin)}</span>, arrive ~
+      <span className="ui-num">{formatClock(next.timing.arriveAt)}</span>
+    </p>
+  );
 }
 
 function LocationRow({ id, label, icon, value, onSelect, onClear, pinActive, onTogglePin, extra, placeholder }) {
@@ -76,6 +200,7 @@ export default function JourneyPlannerTab({
   handleSelectJourneyPlan,
   sortBy = "RECOMMENDED",
   setSortBy,
+  goneOptionCount = 0,
 }) {
   const [expandedPlanId, setExpandedPlanId] = useState(null);
 
@@ -85,6 +210,8 @@ export default function JourneyPlannerTab({
   };
 
   const hasBothEnds = Boolean(pickupLocation && dropoffLocation);
+  // Options arrive ranked with reachable ones first; only a reachable option can be the best match.
+  const bestMatchId = journeyPlans.find((p) => !p.timing?.blocked)?.id ?? null;
 
   return (
     <div className="planner-view">
@@ -185,6 +312,8 @@ export default function JourneyPlannerTab({
               const isSelected = selectedJourneyPlan?.id === plan.id;
               const isExpanded = expandedPlanId === plan.id || isSelected;
               const busLegs = (plan.legs || []).filter((l) => l.legType !== "WALK");
+              const timing = plan.timing;
+              const departAt = timing?.departAt;
 
               return (
                 <li key={plan.id || index}>
@@ -220,6 +349,23 @@ export default function JourneyPlannerTab({
                       </div>
                     </div>
 
+                    {timing && (
+                      <div className="plan-times">
+                        {timing.blocked ? (
+                          <span className="ui-muted">Can't make this trip right now</span>
+                        ) : (
+                          <>
+                            <span className="ui-num">{formatClock(timing.departAt)}</span>
+                            <ArrowRight size={14} aria-hidden="true" />
+                            <span>
+                              {timing.isEstimate ? "Arrive ~" : "Arrive "}
+                              <span className="ui-num">{formatClock(timing.arriveAt)}</span>
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    )}
+
                     <div className="plan-meta">
                       <span>{transferLabel(plan.transfers)}</span>
                       <span aria-hidden="true">·</span>
@@ -228,17 +374,24 @@ export default function JourneyPlannerTab({
                       <span className="ui-num">{plan.totalTransitKm} km by bus</span>
                     </div>
 
-                    {(index === 0 || plan.hasLiveBus) && (
+                    {(plan.id === bestMatchId || timing?.firstBus || plan.hasLiveBus) && (
                       <div className="plan-tags">
-                        {index === 0 && <span className="ui-tag">Best match</span>}
-                        {plan.hasLiveBus && (
-                          <span className="ui-tag ui-tag--accent">
-                            <span className="ui-dot ui-dot--live" />
-                            Bus live now
-                          </span>
+                        {plan.id === bestMatchId && <span className="ui-tag">Best match</span>}
+                        {timing?.firstBus ? (
+                          <FirstBusTag firstBus={timing.firstBus} departAt={timing.departAt} />
+                        ) : (
+                          plan.hasLiveBus && (
+                            <span className="ui-tag ui-tag--accent">
+                              <span className="ui-dot ui-dot--live" />
+                              Bus live now
+                            </span>
+                          )
                         )}
+                        <LeaveTag timing={timing} />
                       </div>
                     )}
+
+                    <NextBusHint plan={plan} />
 
                     {plan.summary && <p className="plan-summary">{plan.summary}</p>}
 
@@ -246,6 +399,8 @@ export default function JourneyPlannerTab({
                       <ol className="plan-timeline">
                         {plan.legs.map((leg, legIdx) => {
                           const isWalk = leg.legType === "WALK";
+                          const t = timing?.legs?.[legIdx];
+                          const hasTime = t && t.startMin != null && t.status !== "blocked";
                           return (
                             <li key={legIdx} className={`plan-step ${isWalk ? "is-walk" : "is-bus"}`}>
                               <span className="plan-step-rail" aria-hidden="true" />
@@ -254,6 +409,7 @@ export default function JourneyPlannerTab({
                                   <span className="plan-step-title">
                                     <Footprints size={14} />
                                     Walk <span className="ui-num">{formatDistance(leg.distanceMeters)}</span>
+                                    <span className="ui-num">· {leg.durationMinutes} min</span>
                                   </span>
                                   <span className="plan-step-sub">to {leg.toName || "the next stop"}</span>
                                 </div>
@@ -264,16 +420,48 @@ export default function JourneyPlannerTab({
                                     Board at {leg.fromName}
                                     {leg.hasLiveBus && <span className="ui-dot ui-dot--live" title="Bus is live" />}
                                   </span>
+                                  <BoardingLine leg={leg} t={t} departAt={departAt} />
                                   <span className="plan-step-sub">
-                                    Ride <span className="ui-num">{leg.durationMinutes} min</span> ·{" "}
-                                    <span className="ui-num">{formatDistance(leg.distanceMeters)}</span>, get off at{" "}
+                                    Ride{" "}
+                                    <span className="ui-num">
+                                      {hasTime && !BLOCKING.has(t.status)
+                                        ? Math.round(t.endMin - t.startMin)
+                                        : leg.durationMinutes}{" "}
+                                      min
+                                    </span>{" "}
+                                    · <span className="ui-num">{formatDistance(leg.distanceMeters)}</span>, get off at{" "}
                                     {leg.toName}
+                                    {hasTime && !BLOCKING.has(t.status) && (
+                                      <>
+                                        {" "}~<span className="ui-num">{clockAt(departAt, t.endMin)}</span>
+                                      </>
+                                    )}
                                   </span>
                                 </div>
+                              )}
+                              {hasTime && !BLOCKING.has(t.status) && (
+                                <span className="plan-step-time ui-num">{clockAt(departAt, t.startMin)}</span>
                               )}
                             </li>
                           );
                         })}
+                        {timing && !timing.blocked && (
+                          <li className="plan-step is-end">
+                            <span className="plan-step-rail" aria-hidden="true" />
+                            <div className="plan-step-body">
+                              <span className="plan-step-title">
+                                <Flag size={14} />
+                                {timing.isEstimate ? "Arrive around" : "Arrive"}
+                              </span>
+                              {timing.isEstimate && (
+                                <span className="plan-step-sub ui-muted">
+                                  Includes a bus that hasn't left yet, timed from its departure
+                                </span>
+                              )}
+                            </div>
+                            <span className="plan-step-time ui-num">{formatClock(timing.arriveAt)}</span>
+                          </li>
+                        )}
                       </ol>
                     )}
 
@@ -296,12 +484,18 @@ export default function JourneyPlannerTab({
         </section>
       )}
 
-      {!journeyLoading && !journeyError && hasBothEnds && journeyPlans.length === 0 && (
-        <div className="ui-empty">
-          <strong>No connection found</strong>
-          <span>Try a start or end point closer to a main road or bus stand</span>
-        </div>
-      )}
+      {!journeyLoading && !journeyError && hasBothEnds && journeyPlans.length === 0 &&
+        (goneOptionCount > 0 ? (
+          <div className="ui-empty">
+            <strong>The buses for this trip have already passed</strong>
+            <span>No bus on these routes can still reach you. Options come back here when the next bus is on its way</span>
+          </div>
+        ) : (
+          <div className="ui-empty">
+            <strong>No connection found</strong>
+            <span>Try a start or end point closer to a main road or bus stand</span>
+          </div>
+        ))}
     </div>
   );
 }

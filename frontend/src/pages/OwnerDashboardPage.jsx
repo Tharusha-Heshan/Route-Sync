@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useRef } from "react";
 import OwnerDashboardPanel from "../components/owner/OwnerDashboardPanel";
 import BusMap from "../components/common/BusMap";
 import { ChevronRight, Route as RouteIcon } from "lucide-react";
@@ -34,6 +34,28 @@ export default function OwnerDashboardPage() {
   });
 
   const [ownerLoggedIn, setOwnerLoggedIn] = useState(false);
+
+  // Pin on map for the route form. The panel registers where picked points go (pinSinkRef).
+  const [pinTarget, setPinTarget] = useState(null);
+  const pinSinkRef = useRef(null);
+  const mapAreaRef = useRef(null);
+
+  const registerPinSink = useCallback((fn) => {
+    pinSinkRef.current = fn;
+  }, []);
+
+  const handleRequestPin = useCallback((target) => {
+    setPinTarget(target);
+    // On phones the map sits below the form, so bring it into view.
+    if (target && window.matchMedia("(max-width: 900px)").matches) {
+      mapAreaRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, []);
+
+  const deliverPin = (target, coords) => {
+    setPinTarget(null);
+    if (pinSinkRef.current) pinSinkRef.current(target, coords);
+  };
 
   const handleOwnerRegistered = useCallback((info) => {
     console.log("Bus registered/loaded:", info);
@@ -228,9 +250,13 @@ export default function OwnerDashboardPage() {
             }}
             onDataDeleted={handleDataReset}
             onPathChange={handlePathChange}
+            activePinTarget={pinTarget}
+            onRequestPin={handleRequestPin}
+            registerPinSink={registerPinSink}
             onLocationChange={handleLocationChange}
             onSignedOut={() => {
               setOwnerLoggedIn(false);
+              setPinTarget(null);
               setLiveBusPosition(null);
               setPathData({
                 plateNumber: "",
@@ -249,12 +275,28 @@ export default function OwnerDashboardPage() {
         </aside>
 
         {ownerLoggedIn && (
-          <main className="owner-map">
+          <main className="owner-map" ref={mapAreaRef}>
             <BusMap
               buses={ownerBusForMap}
               selectedRoute={previewRoute}
               h3Hexagons={h3Hexagons}
               showH3Hexagons={showHexagons}
+              // While the route form is open its stops are shown as pins; start and end can be dragged.
+              pickupLocation={pathData.isEditingRoute ? pathData.routeOrigin : null}
+              dropoffLocation={pathData.isEditingRoute ? pathData.routeDestination : null}
+              waypointMarkers={
+                pathData.isEditingRoute
+                  ? (pathData.middleStops || [])
+                      .map((s, i) => (s.location ? { ...s.location, orderIndex: i + 1 } : null))
+                      .filter(Boolean)
+                  : []
+              }
+              pinPickerMode={
+                pinTarget === "origin" ? "origin" : pinTarget === "destination" ? "destination" : pinTarget ? "waypoint" : null
+              }
+              onPickupPinned={(coords) => deliverPin("origin", coords)}
+              onDropoffPinned={(coords) => deliverPin("destination", coords)}
+              onWaypointPinned={(coords) => pinTarget && deliverPin(pinTarget, coords)}
             />
 
             <div className="owner-map-toolbar ui-floating">

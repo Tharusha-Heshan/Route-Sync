@@ -1,14 +1,36 @@
 import React from "react";
-import { GripVertical, X, Plus, TriangleAlert } from "lucide-react";
+import { GripVertical, X, Plus, TriangleAlert, Info, MapPin } from "lucide-react";
 import NominatimPlacePicker from "../common/NominatimPlacePicker";
 
-function EndpointField({ id, label, location, onLocation, city, onCity, cityPlaceholder }) {
+/** Toggles "click the map to place this point". */
+function PinButton({ target, activePinTarget, onRequestPin, label = "Pin on map", compact = false }) {
+  if (!onRequestPin) return null;
+  const active = activePinTarget === target;
+  return (
+    <button
+      type="button"
+      onClick={() => onRequestPin(active ? null : target)}
+      className={`ui-btn ui-btn--ghost ui-btn--sm reg-pin-btn ${active ? "is-active" : ""} ${compact ? "is-compact" : ""}`}
+      aria-pressed={active}
+      title={active ? "Cancel" : `${label}: click the map to place it`}
+      aria-label={compact ? (active ? "Cancel pinning" : label) : undefined}
+    >
+      <MapPin size={14} />
+      {!compact && (active ? "Click the map" : label)}
+    </button>
+  );
+}
+
+function EndpointField({ id, label, location, onLocation, city, onCity, cityPlaceholder, pinTarget, activePinTarget, onRequestPin }) {
   return (
     <div className="reg-endpoint">
       <div className="ui-field">
-        <label className="ui-label" htmlFor={id}>
-          {label}
-        </label>
+        <div className="reg-field-head">
+          <label className="ui-label" htmlFor={id}>
+            {label}
+          </label>
+          <PinButton target={pinTarget} activePinTarget={activePinTarget} onRequestPin={onRequestPin} />
+        </div>
         <NominatimPlacePicker
           value={location}
           placeholder="Search the bus stand or stop"
@@ -61,7 +83,15 @@ export default function OwnerRegistrationForm({
   handleRegister,
   registering,
   error,
+  mode = "register",
+  onCancel,
+  routeChanged = false,
+  isSharing = false,
+  activePinTarget = null,
+  onRequestPin,
 }) {
+  const pinProps = { activePinTarget, onRequestPin };
+  const isEdit = mode === "edit";
   const canSubmit =
     !registering &&
     plateNumber &&
@@ -74,8 +104,12 @@ export default function OwnerRegistrationForm({
   return (
     <form onSubmit={handleRegister} className="reg-form">
       <header className="reg-head">
-        <h2 className="owner-panel-title">Register your bus</h2>
-        <p className="ui-section-hint">Add your route once. After that you share your location with one tap.</p>
+        <h2 className="owner-panel-title">{isEdit ? "Edit your bus and route" : "Register your bus"}</h2>
+        <p className="ui-section-hint">
+          {isEdit
+            ? "Change the details or the stops, then save. The map shows your changes as you go."
+            : "Add your route once. After that you share your location with one tap."}
+        </p>
       </header>
 
       {error && (
@@ -121,7 +155,10 @@ export default function OwnerRegistrationForm({
 
       <section className="owner-section">
         <h3 className="ui-section-title">Route</h3>
-        <p className="ui-section-hint">Stops in between guide the road path. Drag to reorder them.</p>
+        <p className="ui-section-hint">
+          {isEdit ? "Listed in outbound order. " : ""}Search a place or pin it on the map. Stops in between guide the
+          road path; drag to reorder them. You can also drag the start and end pins on the map.
+        </p>
 
         <ol className="reg-route">
           <li className="reg-route-stop is-end">
@@ -133,6 +170,8 @@ export default function OwnerRegistrationForm({
               city={originCity}
               onCity={setOriginCity}
               cityPlaceholder="Colombo"
+              pinTarget="origin"
+              {...pinProps}
             />
           </li>
 
@@ -152,6 +191,12 @@ export default function OwnerRegistrationForm({
                   <span>{stop.location?.placeName || stop.location?.cityName || `Stop ${index + 1}`}</span>
                   <span className="ui-muted">Stop {index + 1}</span>
                 </div>
+                <PinButton
+                  target={`stop:${index}`}
+                  label={`Move stop ${index + 1} on the map`}
+                  compact
+                  {...pinProps}
+                />
                 <button
                   type="button"
                   onClick={() => removeMiddleCity(index)}
@@ -182,6 +227,11 @@ export default function OwnerRegistrationForm({
                 Add
               </button>
             </div>
+            {onRequestPin && (
+              <div className="reg-add-pin">
+                <PinButton target="new-stop" label="Or pin a stop on the map" {...pinProps} />
+              </div>
+            )}
           </li>
 
           <li className="reg-route-stop is-end">
@@ -193,22 +243,44 @@ export default function OwnerRegistrationForm({
               city={destinationCity}
               onCity={setDestinationCity}
               cityPlaceholder="Kandy"
+              pinTarget="destination"
+              {...pinProps}
             />
           </li>
         </ol>
       </section>
 
       <div className="reg-submit">
+        {isEdit && routeChanged && (
+          <div className="ui-notice">
+            <Info size={16} />
+            {isSharing
+              ? "The road path is redrawn when you save. Passengers see the new route right away."
+              : "The road path is redrawn when you save."}
+          </div>
+        )}
         <button type="submit" disabled={!canSubmit} className="ui-btn ui-btn--primary ui-btn--lg ui-btn--block">
           {registering ? (
             <>
               <span className="ui-spinner" />
-              Registering
+              {isEdit ? "Saving" : "Registering"}
             </>
+          ) : isEdit ? (
+            "Save changes"
           ) : (
             "Register bus"
           )}
         </button>
+        {isEdit && (
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={registering}
+            className="ui-btn ui-btn--ghost ui-btn--block"
+          >
+            Cancel
+          </button>
+        )}
         {!canSubmit && !registering && (
           <p className="ui-hint">Fill in the plate, route number, start and end to continue</p>
         )}

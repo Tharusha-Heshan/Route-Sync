@@ -8,6 +8,7 @@ import com.bustracker.backend.model.RouteWaypoint;
 import com.bustracker.backend.repository.BusRepository;
 import com.bustracker.backend.repository.OwnerRepository;
 import com.bustracker.backend.service.BusSimulationService;
+import com.bustracker.backend.service.RouteDeviationMonitor;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseToken;
 import org.springframework.http.HttpStatus;
@@ -26,13 +27,16 @@ public class BusController {
     private final BusRepository busRepository;
     private final OwnerRepository ownerRepository;
     private final com.bustracker.backend.service.graph.TransitGraphService transitGraphService;
+    private final RouteDeviationMonitor routeDeviationMonitor;
 
     public BusController(
             BusSimulationService simulationService,
             BusRepository busRepository,
             OwnerRepository ownerRepository,
-            com.bustracker.backend.service.graph.TransitGraphService transitGraphService
+            com.bustracker.backend.service.graph.TransitGraphService transitGraphService,
+            RouteDeviationMonitor routeDeviationMonitor
     ) {
+        this.routeDeviationMonitor = routeDeviationMonitor;
         this.simulationService = simulationService;
         this.busRepository = busRepository;
         this.ownerRepository = ownerRepository;
@@ -215,6 +219,8 @@ public class BusController {
 
                 return ResponseEntity.badRequest().body(Map.of("error", "Invalid origin or destination location."));
             }
+            if (!isBlank(request.getOriginCity())) originLocation.setCityName(request.getOriginCity().trim());
+            if (!isBlank(request.getDestinationCity())) destinationLocation.setCityName(request.getDestinationCity().trim());
 
             // -----------------------------------------
             // 6. Convert middle locations to waypoints
@@ -395,6 +401,9 @@ public class BusController {
 
             busRepository.save(bus);
 
+            // A new sharing session starts the off-route check from scratch.
+            routeDeviationMonitor.reset(id);
+
             if (!activeState) {
 
                 /*
@@ -487,6 +496,136 @@ public class BusController {
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Direction update failed: " + e.getMessage()));
         }
+    }
+
+    /*
+     * Edit the owner's bus details and route (plate, route number, start, stops, end).
+     * The client sends the road polyline and H3 cells only when the stops changed; otherwise the
+     * stored ones are kept so no new Google Routes call is needed.
+     */
+    @PutMapping("/{id}/route")
+    @Transactional
+    public ResponseEntity<?> updateRoute(
+            @PathVariable String id,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
+            @RequestBody BusRegistrationRequest request
+    ) {
+        if (authorizationHeader == null || !authorizationHeader.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Access Denied"));
+        }
+
+        String ownerUid;
+        try {
+            FirebaseToken decodedToken = FirebaseAuth.getInstance().verifyIdToken(authorizationHeader.substring(7));
+            ownerUid = decodedToken.getUid();
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Authentication failed: " + e.getMessage()));
+        }
+
+        try {
+            Optional<Bus> existingBus = busRepository.findById(id);
+            if (existingBus.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Bus not found"));
+            }
+
+            Bus bus = existingBus.get();
+            if (bus.getOwner() == null || !bus.getOwner().getFirebaseUid().equals(ownerUid)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Unauthorized"));
+            }
+
+            if (request == null || isBlank(request.getPlateNumber()) || isBlank(request.getRouteNumber())
+                    || request.getOriginLocation() == null || request.getDestinationLocation() == null) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Plate number, route number, start and end are required."));
+            }
+
+            RouteLocation originLocation = convertLocation(request.getOriginLocation());
+            RouteLocation destinationLocation = convertLocation(request.getDestinationLocation());
+            if (!isValidCoordinate(originLocation) || !isValidCoordinate(destinationLocation)) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Pick the start and end from the search results."));
+            }
+            if (!isBlank(request.getOriginCity())) originLocation.setCityName(request.getOriginCity().trim());
+            if (!isBlank(request.getDestinationCity())) destinationLocation.setCityName(request.getDestinationCity().trim());
+
+            List<RouteWaypoint> waypoints = new ArrayList<>();
+            if (request.getMiddleStops() != null) {
+                int order = 1;
+                for (BusRegistrationRequest.RouteLocationRequest stop : request.getMiddleStops()) {
+                    RouteLocation loc = convertLocation(stop);
+                    if (isValidCoordinate(loc)) {
+                        waypoints.add(new RouteWaypoint(loc, order++));
+                    }
+                }
+            }
+
+            bus.setPlateNumber(request.getPlateNumber().trim());
+            bus.setRouteNumber(request.getRouteNumber().trim());
+            if (!isBlank(request.getBusType())) bus.setBusType(request.getBusType().trim());
+            bus.setOriginLocation(originLocation);
+            bus.setDestinationLocation(destinationLocation);
+            // Mutate the managed collection instead of replacing it so Hibernate rewrites the rows cleanly.
+            if (bus.getWaypoints() == null) {
+                bus.setWaypoints(waypoints);
+            } else {
+                bus.getWaypoints().clear();
+                bus.getWaypoints().addAll(waypoints);
+            }
+
+            if (!isBlank(request.getRoutePolyline())) {
+                bus.setRoutePolyline(request.getRoutePolyline());
+                String cells = null;
+                if (request.getH3Cells() != null && !request.getH3Cells().isEmpty()) {
+                    try {
+                        cells = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(request.getH3Cells());
+                    } catch (Exception ignored) {}
+                }
+                bus.setH3Cells(cells);
+            }
+
+            busRepository.save(bus);
+
+            // Refresh the live copy without jumping the bus back to its start.
+            if (bus.isActive()) {
+                BusSimulationService.LiveLocation previous = simulationService.getLiveLocation(id);
+                simulationService.registerLiveBus(bus, ownerUid);
+                if (previous != null) {
+                    simulationService.updateLiveBusLocation(id, previous.latitude(), previous.longitude(), previous.speed(), previous.heading());
+                }
+            }
+
+            transitGraphService.addOrUpdateBusRoute(bus);
+            routeDeviationMonitor.reset(id);
+
+            return ResponseEntity.ok(buildBusResponse(bus));
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("error", "Route update failed: " + e.getMessage()));
+        }
+    }
+
+    private boolean isValidCoordinate(RouteLocation loc) {
+        return loc != null
+                && Double.isFinite(loc.getLatitude()) && Double.isFinite(loc.getLongitude())
+                && !(loc.getLatitude() == 0 && loc.getLongitude() == 0);
+    }
+
+    private Map<String, Object> buildBusResponse(Bus bus) {
+        Map<String, Object> response = new HashMap<>();
+        response.put("busId", bus.getId());
+        response.put("plateNumber", bus.getPlateNumber());
+        response.put("routeNumber", bus.getRouteNumber());
+        response.put("busType", bus.getBusType());
+        response.put("originCity", bus.getOriginLocation() != null ? bus.getOriginLocation().getCityName() : null);
+        response.put("destinationCity", bus.getDestinationLocation() != null ? bus.getDestinationLocation().getCityName() : null);
+        response.put("originLocation", bus.getOriginLocation());
+        response.put("destinationLocation", bus.getDestinationLocation());
+        response.put("waypoints", bus.getWaypoints());
+        response.put("active", bus.isActive());
+        response.put("travelDirection", bus.getTravelDirection() != null ? bus.getTravelDirection() : "FORWARD");
+        response.put("nextDepartureTime", bus.getNextDepartureTime());
+        response.put("nextTripDirection", bus.getNextTripDirection());
+        response.put("routePolyline", bus.getRoutePolyline());
+        return response;
     }
 
     /*
@@ -592,13 +731,45 @@ public class BusController {
         }
 
         if (!bus.isActive()) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", "Location sharing turned off for this bus."));
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
+                    "error", "Location sharing turned off for this bus.",
+                    "active", false));
         }
 
         double latitude = Double.parseDouble(String.valueOf(payload.get("latitude")));
         double longitude = Double.parseDouble(String.valueOf(payload.get("longitude")));
+        Double accuracy = parseOptionalDouble(payload.get("accuracy"));
+
+        // The bus has stayed well away from its route for a while: the driver most likely forgot
+        // to stop sharing after the last trip, so stop it for them.
+        RouteDeviationMonitor.Result deviation =
+                routeDeviationMonitor.check(bus, latitude, longitude, accuracy, System.currentTimeMillis());
+
+        if (deviation.status() == RouteDeviationMonitor.Status.LEFT_ROUTE) {
+            bus.setActive(false);
+            busRepository.save(bus);
+            simulationService.removeBus(id);
+            routeDeviationMonitor.reset(id);
+            return ResponseEntity.ok(Map.of(
+                    "status", "auto-stopped",
+                    "active", false,
+                    "reason", "left-route",
+                    "offRouteMeters", Math.round(deviation.distanceMeters())));
+        }
+
         simulationService.updateLiveBusLocation(id, latitude, longitude);
-        return ResponseEntity.ok(Map.of("status", "ok"));
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("status", "ok");
+        response.put("active", true);
+        response.put("routeStatus", deviation.status().name());
+        if (deviation.distanceMeters() >= 0) {
+            response.put("offRouteMeters", Math.round(deviation.distanceMeters()));
+        }
+        if (deviation.status() == RouteDeviationMonitor.Status.OFF_ROUTE) {
+            response.put("autoStopInSeconds", deviation.secondsUntilStop());
+        }
+        return ResponseEntity.ok(response);
     }
 
     // -------------------------------------------------
@@ -634,6 +805,7 @@ public class BusController {
              * Remove from live WebSocket memory and route service.
              */
             simulationService.removeBus(id);
+            routeDeviationMonitor.reset(id);
 
             /*
              * Clear owner relationship.
@@ -670,6 +842,16 @@ public class BusController {
             return null;
         }
         return new RouteLocation(request.getPlaceId(), request.getPlaceName(), request.getCityName(), request.getLatitude(), request.getLongitude());
+    }
+
+    private Double parseOptionalDouble(Object value) {
+        if (value == null) return null;
+        try {
+            double d = Double.parseDouble(String.valueOf(value));
+            return Double.isFinite(d) ? d : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private boolean isBlank(String value) {

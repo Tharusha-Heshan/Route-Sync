@@ -45,4 +45,9 @@ public class JourneyLeg {
     // Vertices indices along bus route polyline
     private int startPolylineIndex;
     private int endPolylineIndex;
+
+    // Schedule info so the UI can estimate arrival for buses that are not live (transit only)
+    private String nextDepartureTime;   // "HH:mm" as entered by the owner
+    private String nextTripDirection;   // "FORWARD" / "REVERSE" or null
+    private int metersFromRouteStart;   // road distance from the route's start (in travel direction) to the boarding point
 }

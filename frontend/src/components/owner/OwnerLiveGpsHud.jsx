@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ArrowRight, ArrowLeftRight, Radio, Square, Trash2, X, TriangleAlert, Clock } from "lucide-react";
+import { ArrowRight, ArrowLeftRight, Radio, Square, Trash2, X, TriangleAlert, Clock, Pencil, Info } from "lucide-react";
 
 function Modal({ title, children, actions, tone }) {
   return (
@@ -11,6 +11,18 @@ function Modal({ title, children, actions, tone }) {
       </div>
     </div>
   );
+}
+
+function formatDistance(meters) {
+  const m = Number(meters) || 0;
+  return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+}
+
+function formatCountdown(seconds) {
+  const s = Math.max(0, Math.round(Number(seconds) || 0));
+  if (s < 60) return `${s} s`;
+  const m = Math.ceil(s / 60);
+  return `about ${m} min`;
 }
 
 export default function OwnerLiveGpsHud({
@@ -27,6 +39,10 @@ export default function OwnerLiveGpsHud({
   handleSwitchDirection,
   handleSaveNextTrip,
   isUpdatingDirection,
+  onEditRoute,
+  routeWarning,
+  autoStopNotice,
+  onDismissAutoStop,
 }) {
   const [showDirectionModal, setShowDirectionModal] = useState(false);
   const [customTime, setCustomTime] = useState("");
@@ -38,6 +54,9 @@ export default function OwnerLiveGpsHud({
   const isReverse = registeredBus?.travelDirection === "REVERSE";
   const origin = registeredBus?.originCity || "—";
   const destination = registeredBus?.destinationCity || "—";
+
+  const middleCount = Array.isArray(registeredBus?.waypoints) ? registeredBus.waypoints.length : 0;
+  const stopCount = registeredBus?.originLocation && registeredBus?.destinationLocation ? middleCount + 2 : 0;
 
   const currentFrom = isReverse ? destination : origin;
   const currentTo = isReverse ? origin : destination;
@@ -107,6 +126,29 @@ export default function OwnerLiveGpsHud({
           </button>
         </div>
 
+        {isSharing && routeWarning && (
+          <div className="ui-notice ui-notice--warning" role="status">
+            <TriangleAlert size={16} />
+            <span>
+              <strong>You are off your route</strong> ({formatDistance(routeWarning.meters)} away). Sharing stops in{" "}
+              {formatCountdown(routeWarning.seconds)} unless you return to it.
+            </span>
+          </div>
+        )}
+
+        {!isSharing && autoStopNotice && (
+          <div className="ui-notice ui-notice--warning" role="status">
+            <Info size={16} />
+            <span>
+              <strong>Sharing stopped automatically</strong> at {autoStopNotice.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.
+              Your bus left its route{autoStopNotice.meters ? ` (${formatDistance(autoStopNotice.meters)} away)` : ""}, so passengers no longer see it. Start sharing again when your next trip begins.
+            </span>
+            <button type="button" className="ui-icon-btn" onClick={onDismissAutoStop} aria-label="Dismiss">
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
         {gpsError && (
           <div className="ui-notice ui-notice--error">
             <TriangleAlert size={16} />
@@ -130,6 +172,21 @@ export default function OwnerLiveGpsHud({
             <span className="ui-mono owner-coords">{registeredBus.busId}</span>
           </div>
         </div>
+      </section>
+
+      <section className="owner-section">
+        <div className="owner-section-head">
+          <h3 className="ui-section-title">Route</h3>
+          {stopCount > 0 && <span className="ui-tag">{stopCount} stops</span>}
+        </div>
+        <p className="ui-section-hint">
+          {origin} → {destination}
+          {middleCount > 0 ? ` via ${middleCount} stop${middleCount === 1 ? "" : "s"}` : ""}. Change the plate, route number or stops if they are wrong or your route changed.
+        </p>
+        <button type="button" onClick={onEditRoute} className="ui-btn ui-btn--secondary ui-btn--block">
+          <Pencil size={16} />
+          Edit bus and route
+        </button>
       </section>
 
       <section className="owner-section">

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { MapPin } from "lucide-react";
+import { MapPin, Plus, Minus, Maximize2 } from "lucide-react";
 import { loadGoogleMaps } from "../../lib/loadGoogleMaps";
 import { latLngToCell } from "h3-js";
 import { getHexagonPolygonCoordinates } from "../../lib/h3Transit";
@@ -25,21 +25,85 @@ const LIGHT_MAP_STYLE = [
   { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#7A7C8E" }] },
 ];
 
-function createBusIconDataUrl(heading, color, isClosest) {
-  const stroke = isClosest ? C.ink : "#ffffff";
+const busIconCache = new Map();
+
+function escapeXml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+}
+
+/**
+ * Upright bus badge with an arrow around it pointing where the bus is heading (degrees clockwise
+ * from north), and the route number underneath. The badge centre is at (24, 24) of a 48x60 icon.
+ */
+function createBusIconDataUrl({ bearing, color, isClosest, routeNumber }) {
+  const label = routeNumber ? String(routeNumber).slice(0, 6) : "";
+  const key = `${bearing == null ? "x" : Math.round(bearing / 5) * 5}|${color}|${isClosest}|${label}`;
+  const cached = busIconCache.get(key);
+  if (cached) return cached;
+
+  const ring = isClosest ? C.ink : "#ffffff";
+  const arrow =
+    bearing == null
+      ? ""
+      : `<path d="M24 1.5 L31 11 Q24 8.6 17 11 Z" fill="${C.ink}" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round" transform="rotate(${Math.round(bearing)} 24 24)"/>`;
+  const pillW = Math.min(46, 12 + label.length * 6.6);
+  const pill = label
+    ? `<rect x="${24 - pillW / 2}" y="40" width="${pillW}" height="16" rx="8" fill="${C.ink}" stroke="#ffffff" stroke-width="1.5"/>
+       <text x="24" y="51.5" font-family="system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="600" fill="#ffffff" text-anchor="middle">${escapeXml(label)}</text>`
+    : "";
+
   const svg = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
-      <g transform="rotate(${heading} 18 18)">
-        <circle cx="18" cy="18" r="15" fill="${color}" stroke="${stroke}" stroke-width="2.5" />
-        <g transform="translate(9, 9) scale(0.75)" stroke="#ffffff" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-1.1 0-2 .9-2 2v7c0 1.1.9 2 2 2h10"/>
-          <circle cx="7" cy="17" r="2"/>
-          <circle cx="17" cy="17" r="2"/>
-        </g>
-      </g>
+    <svg xmlns="http://www.w3.org/2000/svg" width="48" height="60" viewBox="0 0 48 60">
+      <defs>
+        <filter id="s" x="-30%" y="-30%" width="160%" height="160%">
+          <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="rgba(43,45,66,0.35)"/>
+        </filter>
+      </defs>
+      ${arrow}
+      <circle cx="24" cy="24" r="13" fill="${color}" stroke="${ring}" stroke-width="2.5" filter="url(#s)"/>
+      <rect x="17" y="15.5" width="14" height="15" rx="3" fill="#ffffff"/>
+      <rect x="18.8" y="17.6" width="10.4" height="5.6" rx="1.2" fill="${color}"/>
+      <circle cx="20.2" cy="27" r="1.3" fill="${color}"/>
+      <circle cx="27.8" cy="27" r="1.3" fill="${color}"/>
+      <rect x="18.3" y="30" width="3" height="2.6" rx="1" fill="#ffffff"/>
+      <rect x="26.7" y="30" width="3" height="2.6" rx="1" fill="#ffffff"/>
+      ${pill}
     </svg>
   `;
-  return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
+  const url = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
+  busIconCache.set(key, url);
+  return url;
+}
+
+function bearingDegrees(from, to) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const lat1 = toRad(from.lat);
+  const lat2 = toRad(to.lat);
+  const dLng = toRad(to.lng - from.lng);
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+function distanceMeters(a, b) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+const MOVE_THRESHOLD_M = 8; // below this, GPS jitter would spin the arrow
+const FIT_MAX_ZOOM = 16;
+
+/** Padding that keeps a fitted route clear of the map controls and, on phones, the bottom sheet. */
+function fitPadding(map) {
+  const el = map.getDiv();
+  const h = el?.clientHeight || window.innerHeight;
+  const isPhone = window.innerWidth <= 768;
+  return isPhone
+    ? { top: 72, right: 64, bottom: Math.round(h * 0.6), left: 32 }
+    : { top: 64, right: 80, bottom: 64, left: 56 };
 }
 
 function createUserIconDataUrl() {
@@ -146,6 +210,9 @@ export default function BusMap({
   onWaypointPinned = null,
   directJourney = null,
   devMode = false,
+  // When given, the map fits the selected route only when this value changes (an explicit user
+  // choice), never on its own. When omitted, it fits whenever a different route is shown.
+  fitRequestKey,
 }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
@@ -162,6 +229,10 @@ export default function BusMap({
   const pickupMarkerRef = useRef(null);
   const dropoffMarkerRef = useRef(null);
   const busMarkersRef = useRef(new Map());
+  const busTrackRef = useRef(new Map()); // busId -> { pos, bearing } for the heading arrow
+  const latestBusRef = useRef(new Map()); // busId -> latest bus object, for the info window
+  const routeBoundsRef = useRef(null);
+  const pendingFitRef = useRef(false);
   const infoWindowRef = useRef(null);
 
   // Direct journey walking connectors & dev inspector overlays
@@ -199,10 +270,12 @@ export default function BusMap({
         const map = new Map(mapContainerRef.current, {
           center: { lat: 6.9000, lng: 79.9100 },
           zoom: 12,
+          minZoom: 8,
           styles: LIGHT_MAP_STYLE,
           disableDefaultUI: true,
           zoomControl: false,
           gestureHandling: "greedy",
+          clickableIcons: false,
         });
 
         infoWindowRef.current = new InfoWindow();
@@ -255,6 +328,28 @@ export default function BusMap({
       }
     };
   }, [onMapClick, pinPickerMode]);
+
+  // An explicit request to show the selected route; the route effect below performs it once
+  // the route is on the map (it may arrive later, e.g. after an async route lookup).
+  useEffect(() => {
+    if (fitRequestKey === undefined || fitRequestKey === null || fitRequestKey === 0) return;
+    pendingFitRef.current = true;
+  }, [fitRequestKey]);
+
+  const fitToRoute = () => {
+    const map = mapInstanceRef.current;
+    const bounds = routeBoundsRef.current;
+    if (!map || !bounds || bounds.isEmpty() || !window.google) return;
+    // Cap the zoom during the fit itself so short legs don't zoom in and then jump back out.
+    map.setOptions({ maxZoom: FIT_MAX_ZOOM });
+    map.fitBounds(bounds, fitPadding(map));
+    window.google.maps.event.addListenerOnce(map, "idle", () => map.setOptions({ maxZoom: null }));
+  };
+
+  const zoomBy = (delta) => {
+    const map = mapInstanceRef.current;
+    if (map) map.setZoom((map.getZoom() || 12) + delta);
+  };
 
   // 2. Render Polyline & Bounds for Selected Route
   useEffect(() => {
@@ -403,32 +498,27 @@ export default function BusMap({
         stopMarkersRef.current.push(marker);
       });
 
-      // Fit bounds to focus on the new path without jarring back-and-forth re-zooming
-      const routeKey = `${selectedRoute.id || selectedRoute.name}_${selectedRoute.segments?.length || 0}_${selectedRoute.path?.length || 0}`;
-      if (!bounds.isEmpty() && lastFittedRouteKeyRef.current !== routeKey) {
-        lastFittedRouteKeyRef.current = routeKey;
+      routeBoundsRef.current = bounds.isEmpty() ? null : bounds;
 
-        // Adaptive left padding: check if window is desktop wide or mobile
-        const isDesktop = window.innerWidth > 900;
-        const padding = {
-          top: 70,
-          bottom: 70,
-          left: isDesktop ? 360 : 40,
-          right: 50,
-        };
-
-        map.fitBounds(bounds, padding);
-
-        // Cap excessive zoom-in on short transfer legs
-        const zoomListener = googleMaps.event.addListenerOnce(map, "idle", () => {
-          if (map.getZoom() > 16) {
-            map.setZoom(16);
-          }
-        });
+      if (fitRequestKey !== undefined) {
+        // Explicit mode: only fit when the user asked for this route.
+        if (pendingFitRef.current && routeBoundsRef.current) {
+          pendingFitRef.current = false;
+          fitToRoute();
+        }
+      } else {
+        // Fit when a different route is shown, not on every redraw of the same one.
+        const routeKey = `${selectedRoute.id || selectedRoute.name}_${selectedRoute.segments?.length || 0}_${selectedRoute.path?.length || 0}`;
+        if (routeBoundsRef.current && lastFittedRouteKeyRef.current !== routeKey) {
+          lastFittedRouteKeyRef.current = routeKey;
+          fitToRoute();
+        }
       }
     } else {
       lastFittedRouteKeyRef.current = null;
+      routeBoundsRef.current = null;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRoute, mapLoaded]);
 
   // 2.5 Render Multi-Level H3 Hexagons Overlay (dist 0, dist 1, dist 2)
@@ -936,8 +1026,19 @@ export default function BusMap({
       if (!currentBusIds.has(id)) {
         marker.setMap(null);
         busMarkersRef.current.delete(id);
+        latestBusRef.current.delete(id);
       }
     });
+
+    busTrackRef.current.forEach((_, id) => {
+      if (!currentBusIds.has(id)) busTrackRef.current.delete(id);
+    });
+
+    const describeBus = (bus) => {
+      const towards = bus.destinationCity || bus.destinationLocation?.cityName;
+      const route = bus.routeNumber ? `Route ${bus.routeNumber}` : "Bus";
+      return { route, towards };
+    };
 
     // Add / Update bus markers
     buses.forEach((bus) => {
@@ -945,23 +1046,35 @@ export default function BusMap({
         lat: Number(bus.latitude),
         lng: Number(bus.longitude),
       };
+      if (!Number.isFinite(position.lat) || !Number.isFinite(position.lng)) return;
+      latestBusRef.current.set(bus.id, bus);
+
+      // Direction of travel: from the bus's own movement, else the GPS heading it reported.
+      const track = busTrackRef.current.get(bus.id);
+      let bearing = track?.bearing ?? null;
+      if (track && distanceMeters(track.pos, position) >= MOVE_THRESHOLD_M) {
+        bearing = bearingDegrees(track.pos, position);
+        busTrackRef.current.set(bus.id, { pos: position, bearing });
+      } else if (!track) {
+        const heading = Number(bus.heading);
+        if (Number.isFinite(heading) && (heading !== 0 || Number(bus.speed) > 1)) bearing = heading;
+        busTrackRef.current.set(bus.id, { pos: position, bearing });
+      }
+
       const isClosest = bus.id === closestBusId;
       const routeColor =
         selectedRoute && selectedRoute.id === bus.id
           ? selectedRoute.color || C.accent
           : C.accent;
 
-      const iconUrl = createBusIconDataUrl(
-        bus.heading || 0,
-        routeColor,
-        isClosest
-      );
-
       const iconObject = {
-        url: iconUrl,
-        scaledSize: new googleMaps.Size(36, 36),
-        anchor: new googleMaps.Point(18, 18),
+        url: createBusIconDataUrl({ bearing, color: routeColor, isClosest, routeNumber: bus.routeNumber }),
+        scaledSize: new googleMaps.Size(48, 60),
+        anchor: new googleMaps.Point(24, 24),
       };
+
+      const { route, towards } = describeBus(bus);
+      const title = `${route}${towards ? ` towards ${towards}` : ""} · ${bus.plateNumber || bus.id}`;
 
       let marker = busMarkersRef.current.get(bus.id);
 
@@ -969,16 +1082,20 @@ export default function BusMap({
         marker = new googleMaps.Marker({
           position,
           map,
-          title: `Bus ${bus.plateNumber || bus.id}`,
+          title,
           icon: iconObject,
+          zIndex: 1000,
         });
 
+        const busId = bus.id;
         marker.addListener("click", () => {
+          const latest = latestBusRef.current.get(busId) || bus;
+          const info = describeBus(latest);
           if (infoWindowRef.current) {
             infoWindowRef.current.setContent(infoWindowHtml({
-              title: `Bus ${bus.plateNumber || bus.id}`,
-              lines: [`${Math.round(bus.speed || 0)} km/h`],
-              meta: String(bus.status || "Active").replace(/_/g, " ").toLowerCase(),
+              title: info.towards ? `${info.route} → ${info.towards}` : info.route,
+              lines: [`${Math.round(latest.speed || 0)} km/h`],
+              meta: latest.plateNumber || latest.id,
             }));
             infoWindowRef.current.open(map, marker);
           }
@@ -988,6 +1105,7 @@ export default function BusMap({
       } else {
         marker.setPosition(position);
         marker.setIcon(iconObject);
+        marker.setTitle(title);
       }
     });
   }, [buses, selectedRoute, closestBusId, mapLoaded]);
@@ -1056,6 +1174,28 @@ export default function BusMap({
   return (
     <div className={`map-viewport ${pinPickerMode ? "pin-picking" : ""}`}>
       <div ref={mapContainerRef} className="map-container" />
+
+      {mapLoaded && (
+        <div className="map-controls" role="group" aria-label="Map view">
+          <button type="button" className="map-control" onClick={() => zoomBy(1)} aria-label="Zoom in" title="Zoom in">
+            <Plus size={18} />
+          </button>
+          <button type="button" className="map-control" onClick={() => zoomBy(-1)} aria-label="Zoom out" title="Zoom out">
+            <Minus size={18} />
+          </button>
+          {selectedRoute && (
+            <button
+              type="button"
+              className="map-control map-control--gap"
+              onClick={fitToRoute}
+              aria-label="Show the whole route"
+              title="Show the whole route"
+            >
+              <Maximize2 size={16} />
+            </button>
+          )}
+        </div>
+      )}
 
       {pinPickerMode && (
         <div className="map-pin-picker-hint">

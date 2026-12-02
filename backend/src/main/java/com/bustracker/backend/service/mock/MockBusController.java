@@ -64,7 +64,7 @@ public class MockBusController {
 
     @PostMapping("/reseed")
     public ResponseEntity<Map<String, String>> reseed() {
-        seeder.run();
+        seeder.reseed();
         simulationWorker.reloadMockBuses();
         return ResponseEntity.ok(Map.of("status", "reseeding and reload completed"));
     }

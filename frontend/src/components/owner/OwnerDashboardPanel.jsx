@@ -7,7 +7,69 @@ import OwnerRegistrationForm from "./OwnerRegistrationForm";
 import OwnerLiveGpsHud from "./OwnerLiveGpsHud";
 import { computeRoadRoute } from "../../lib/routeDirections";
 import { computeH3CellsForPath } from "../../lib/h3Transit";
+import { reverseGeocode } from "../../lib/reverseGeocode";
 import "./OwnerDashboardPanel.css";
+
+function isUsableStop(stop) {
+  if (!stop) return false;
+  const lat = Number(stop.latitude);
+  const lng = Number(stop.longitude);
+  return Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+}
+
+/** Identity of a stop list by position, so a renamed city doesn't count as a new route. */
+function stopsKey(stops) {
+  return stops
+    .filter(isUsableStop)
+    .map((s) => `${Number(s.latitude).toFixed(6)},${Number(s.longitude).toFixed(6)}`)
+    .join("|");
+}
+
+function savedStops(bus) {
+  if (!bus) return [];
+  const middle = Array.isArray(bus.waypoints)
+    ? [...bus.waypoints].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)).map((wp) => wp.location || wp)
+    : [];
+  return [bus.originLocation, ...middle, bus.destinationLocation].filter(Boolean);
+}
+
+/** Road polyline and H3 cells for a stop list (one Google Routes call, straight lines as a fallback). */
+async function computeRouteGeometry(stops) {
+  const usable = stops.filter(isUsableStop);
+  let routePolyline = null;
+  let h3Cells = [];
+  try {
+    if (usable.length >= 2) {
+      const routeResult = await computeRoadRoute(usable);
+      // Prefer the compact Google encoded polyline (~3 KB instead of ~600 KB)
+      if (routeResult?.encodedPolyline) {
+        routePolyline = routeResult.encodedPolyline;
+      } else if (routeResult?.path?.length > 0) {
+        routePolyline = JSON.stringify(routeResult.path);
+      }
+      if (routeResult?.path?.length > 0) {
+        h3Cells = computeH3CellsForPath(routeResult.path, 9);
+      }
+    }
+  } catch (routeErr) {
+    console.warn("Could not calculate the road polyline:", routeErr);
+  }
+  if (h3Cells.length === 0 && usable.length > 0) {
+    h3Cells = computeH3CellsForPath(usable, 9);
+  }
+  return { routePolyline, h3Cells };
+}
+
+function toLocationPayload(loc, cityOverride) {
+  if (!loc) return null;
+  return {
+    placeId: loc.placeId || null,
+    placeName: loc.placeName || null,
+    cityName: (cityOverride || loc.cityName || "").trim(),
+    latitude: Number(loc.latitude),
+    longitude: Number(loc.longitude),
+  };
+}
 
 export default function OwnerDashboardPanel({
   onRegistered,
@@ -16,6 +78,10 @@ export default function OwnerDashboardPanel({
   onLocationChange,
   onSignedOut,
   onAuthStatusChange,
+  // Pin on map: the page owns the map, the panel owns the form.
+  activePinTarget = null,
+  onRequestPin,
+  registerPinSink,
 }) {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -27,6 +93,10 @@ export default function OwnerDashboardPanel({
   const [isSharing, setIsSharing] = useState(false);
   const [currentPos, setCurrentPos] = useState(null);
   const [gpsError, setGpsError] = useState(null);
+
+  // Off-route warning from the server ({ meters, seconds }) and the notice shown after it stopped sharing
+  const [routeWarning, setRouteWarning] = useState(null);
+  const [autoStopNotice, setAutoStopNotice] = useState(null);
 
   const watchIdRef = useRef(null);
   const postIntervalRef = useRef(null);
@@ -48,9 +118,16 @@ export default function OwnerDashboardPanel({
   const [middleStops, setMiddleStops] = useState([]);
   const [newMiddleLocation, setNewMiddleLocation] = useState(null);
 
+  // Route editing for an already registered bus
+  const [isEditingRoute, setIsEditingRoute] = useState(false);
+  const [savingRoute, setSavingRoute] = useState(false);
+
   // Drag and drop refs
   const dragItem = useRef(null);
   const dragOverItem = useRef(null);
+
+  const savedRouteKey = stopsKey(savedStops(registeredBus));
+  const savedPolyline = registeredBus?.routePolyline || null;
 
   useEffect(() => {
     if (!onPathChange) return;
@@ -85,13 +162,21 @@ export default function OwnerDashboardPanel({
       destinationLocation: isReverse ? originLocation : destinationLocation,
       middleStops,
       stops: activeStops,
+      // Stops in their saved (outbound) order and whether the form is open, for the map's edit pins.
+      routeOrigin: originLocation,
+      routeDestination: destinationLocation,
+      isEditingRoute: !registeredBus?.busId || isEditingRoute,
       travelDirection: registeredBus?.travelDirection || "FORWARD",
-      routePolyline: registeredBus?.routePolyline || null,
+      // While the stops are being edited the stored road path no longer matches, so the preview redraws it.
+      routePolyline:
+        savedPolyline && stopsKey(baseStops) === savedRouteKey ? savedPolyline : null,
     });
   }, [
     registeredBus?.busId,
     registeredBus?.travelDirection,
-    registeredBus?.routePolyline,
+    savedPolyline,
+    savedRouteKey,
+    isEditingRoute,
     originCity,
     destinationCity,
     originLocation,
@@ -101,6 +186,19 @@ export default function OwnerDashboardPanel({
     routeNumber,
     onPathChange,
   ]);
+
+  // Put a saved bus's details into the form fields
+  const fillFormFromBus = (data) => {
+    setPlateNumber(data.plateNumber || "");
+    setRouteNumber(data.routeNumber || "");
+    setOriginCity(data.originCity || "");
+    setDestinationCity(data.destinationCity || "");
+    setOriginLocation(data.originLocation || null);
+    setDestinationLocation(data.destinationLocation || null);
+    const middle = savedStops(data).slice(1, -1);
+    setMiddleStops(middle.map((location) => ({ location })));
+    setNewMiddleLocation(null);
+  };
 
   // Load Bus Information for Current User
   const loadMyBus = async (currentUser) => {
@@ -120,25 +218,7 @@ export default function OwnerDashboardPanel({
         setRegisteredBus(data);
         setIsSharing(data.active);
 
-        setPlateNumber(data.plateNumber || "");
-        setRouteNumber(data.routeNumber || "");
-        setOriginCity(data.originCity || "");
-        setDestinationCity(data.destinationCity || "");
-
-        if (data.originLocation) {
-          setOriginLocation(data.originLocation);
-        }
-        if (data.destinationLocation) {
-          setDestinationLocation(data.destinationLocation);
-        }
-
-        if (Array.isArray(data.waypoints)) {
-          setMiddleStops(
-            data.waypoints.map((wp) => ({
-              location: wp.location || wp,
-            }))
-          );
-        }
+        fillFormFromBus(data);
 
         if (data.active) {
           startGps(data.busId, currentUser);
@@ -184,10 +264,10 @@ export default function OwnerDashboardPanel({
   }, []);
 
   // Post Location to Backend
-  const postLocation = async (busId, lat, lng, speed, heading, firebaseUser) => {
+  const postLocation = async (busId, lat, lng, speed, heading, firebaseUser, accuracy) => {
     try {
       const token = await firebaseUser.getIdToken();
-      await fetch(`/api/buses/${busId}/location`, {
+      const res = await fetch(`/api/buses/${busId}/location`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -198,8 +278,35 @@ export default function OwnerDashboardPanel({
           longitude: lng,
           speed: speed || 0,
           heading: heading || 0,
+          accuracy: Number.isFinite(accuracy) ? accuracy : null,
         }),
       });
+
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+      if (!data) return;
+
+      if (data.status === "auto-stopped" || data.active === false) {
+        // The server stopped sharing (bus left its route) or sharing was already off elsewhere.
+        stopGps();
+        setIsSharing(false);
+        setRegisteredBus((prev) => (prev ? { ...prev, active: false } : prev));
+        setRouteWarning(null);
+        if (data.status === "auto-stopped") {
+          setAutoStopNotice({ meters: data.offRouteMeters, at: new Date() });
+        }
+        return;
+      }
+
+      if (data.routeStatus === "OFF_ROUTE") {
+        setRouteWarning({ meters: data.offRouteMeters, seconds: data.autoStopInSeconds });
+      } else {
+        setRouteWarning(null);
+      }
     } catch (err) {
       console.error("Failed to post GPS position:", err);
     }
@@ -224,6 +331,7 @@ export default function OwnerDashboardPanel({
           lng: pos.coords.longitude,
           speed: pos.coords.speed != null ? Math.round(pos.coords.speed * 3.6) : 0,
           heading: pos.coords.heading || 0,
+          accuracy: pos.coords.accuracy,
         };
         latestPosition = coords;
         setCurrentPos(coords);
@@ -250,7 +358,8 @@ export default function OwnerDashboardPanel({
           latestPosition.lng,
           latestPosition.speed,
           latestPosition.heading,
-          firebaseUser
+          firebaseUser,
+          latestPosition.accuracy
         );
       }
     }, 3000);
@@ -267,6 +376,7 @@ export default function OwnerDashboardPanel({
       postIntervalRef.current = null;
     }
     setCurrentPos(null);
+    setRouteWarning(null);
     if (onLocationChange) {
       onLocationChange(null);
     }
@@ -279,6 +389,7 @@ export default function OwnerDashboardPanel({
     setError(null);
 
     const nextState = !isSharing;
+    setAutoStopNotice(null);
 
     try {
       const token = await user.getIdToken();
@@ -403,42 +514,11 @@ export default function OwnerDashboardPanel({
     setError(null);
 
     try {
-      // Calculate road polyline upfront using Google Routes API
-      const stopsForRoute = [
+      const { routePolyline: computedPolyline, h3Cells: computedH3Cells } = await computeRouteGeometry([
         originLocation,
         ...middleStops.map((s) => s.location).filter(Boolean),
         destinationLocation,
-      ].filter(
-        (stop) =>
-          stop &&
-          Number.isFinite(Number(stop.latitude)) &&
-          Number.isFinite(Number(stop.longitude)) &&
-          !(Number(stop.latitude) === 0 && Number(stop.longitude) === 0)
-      );
-
-      let computedPolyline = null;
-      let computedH3Cells = [];
-      try {
-        if (stopsForRoute.length >= 2) {
-          const routeResult = await computeRoadRoute(stopsForRoute);
-          // Prefer compact Google Encoded Polyline (~3KB instead of ~600KB)
-          if (routeResult?.encodedPolyline) {
-            computedPolyline = routeResult.encodedPolyline;
-          } else if (routeResult?.path?.length > 0) {
-            computedPolyline = JSON.stringify(routeResult.path);
-          }
-
-          if (routeResult?.path?.length > 0) {
-            computedH3Cells = computeH3CellsForPath(routeResult.path, 9);
-          }
-        }
-      } catch (routeErr) {
-        console.warn("Could not pre-calculate road polyline during registration:", routeErr);
-      }
-
-      if (computedH3Cells.length === 0 && stopsForRoute.length > 0) {
-        computedH3Cells = computeH3CellsForPath(stopsForRoute, 9);
-      }
+      ]);
 
       const token = await user.getIdToken();
       const payload = {
@@ -448,12 +528,8 @@ export default function OwnerDashboardPanel({
         destinationCity: destinationCity.trim(),
         originLocation,
         destinationLocation,
-        waypoints: middleStops
-          .map((stop, index) => ({
-            location: stop.location,
-            orderIndex: index,
-          }))
-          .filter((wp) => wp.location),
+        // The backend reads the stops in between from middleStops
+        middleStops: middleStops.map((stop) => toLocationPayload(stop.location)).filter(Boolean),
         routePolyline: computedPolyline,
         h3Cells: computedH3Cells,
       };
@@ -486,6 +562,148 @@ export default function OwnerDashboardPanel({
       setRegistering(false);
     }
   };
+
+  const routeStopsChanged =
+    Boolean(registeredBus) &&
+    stopsKey([originLocation, ...middleStops.map((s) => s.location), destinationLocation].filter(Boolean)) !==
+      savedRouteKey;
+
+  const handleStartEditRoute = () => {
+    if (!registeredBus) return;
+    fillFormFromBus(registeredBus);
+    setError(null);
+    setIsEditingRoute(true);
+  };
+
+  const handleCancelEditRoute = () => {
+    if (registeredBus) fillFormFromBus(registeredBus);
+    setError(null);
+    setIsEditingRoute(false);
+    onRequestPin?.(null);
+  };
+
+  // Save edits to the bus details and route
+  const handleSaveRoute = async (e) => {
+    e.preventDefault();
+    if (!registeredBus || !user || savingRoute) return;
+    if (!isUsableStop(originLocation) || !isUsableStop(destinationLocation)) {
+      setError("Pick the start and end from the search results");
+      return;
+    }
+
+    setSavingRoute(true);
+    setError(null);
+
+    try {
+      // Only redraw the road path when the stops moved; renames and plate changes reuse the stored one.
+      let geometry = { routePolyline: null, h3Cells: [] };
+      if (routeStopsChanged || !registeredBus.routePolyline) {
+        geometry = await computeRouteGeometry([
+          originLocation,
+          ...middleStops.map((s) => s.location).filter(Boolean),
+          destinationLocation,
+        ]);
+      }
+
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/buses/${registeredBus.busId}/route`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          plateNumber: plateNumber.trim(),
+          routeNumber: routeNumber.trim(),
+          originCity: originCity.trim(),
+          destinationCity: destinationCity.trim(),
+          originLocation: toLocationPayload(originLocation, originCity),
+          destinationLocation: toLocationPayload(destinationLocation, destinationCity),
+          middleStops: middleStops.map((stop) => toLocationPayload(stop.location)).filter(Boolean),
+          routePolyline: geometry.routePolyline,
+          h3Cells: geometry.h3Cells,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setRegisteredBus((prev) => ({ ...prev, ...data }));
+        fillFormFromBus(data);
+        setIsEditingRoute(false);
+        onRequestPin?.(null);
+      } else {
+        let message = `Could not save the route (error ${res.status})`;
+        try {
+          const body = await res.json();
+          if (body?.error) message = body.error;
+        } catch {
+          // keep the generic message
+        }
+        setError(message);
+      }
+    } catch (err) {
+      console.error("Save route error:", err);
+      setError("Could not reach the server to save the route");
+    } finally {
+      setSavingRoute(false);
+    }
+  };
+
+  // A point picked (or a pin dragged) on the map. target: "origin" | "destination" | "new-stop" | "stop:<index>"
+  const pinTokenRef = useRef(0);
+  const applyPin = (target, { lat, lng }) => {
+    const token = ++pinTokenRef.current;
+    const placeholder = {
+      placeId: `pin-${Date.now()}`,
+      placeName: "Finding the address",
+      cityName: "",
+      latitude: lat,
+      longitude: lng,
+    };
+    const stopIndex = target.startsWith("stop:") ? Number(target.slice(5)) : null;
+    const prevCity =
+      target === "origin" ? originLocation?.cityName || "" : target === "destination" ? destinationLocation?.cityName || "" : "";
+
+    const place = (loc) => {
+      if (target === "origin") setOriginLocation(loc);
+      else if (target === "destination") setDestinationLocation(loc);
+      else if (stopIndex != null) {
+        setMiddleStops((prev) => prev.map((s, i) => (i === stopIndex ? { ...s, location: loc } : s)));
+      }
+    };
+
+    // A new stop goes straight into the list; the address fills in when it arrives.
+    let newStopId = null;
+    if (target === "new-stop") {
+      newStopId = placeholder.placeId;
+      setMiddleStops((prev) => [...prev, { location: placeholder }]);
+    } else {
+      place(placeholder);
+    }
+    setError(null);
+
+    reverseGeocode(lat, lng).then((loc) => {
+      const named = { ...loc, latitude: lat, longitude: lng };
+      if (newStopId) {
+        setMiddleStops((prev) =>
+          prev.map((s) => (s.location?.placeId === newStopId ? { ...s, location: { ...named, placeId: newStopId } } : s))
+        );
+        return;
+      }
+      if (token !== pinTokenRef.current) return; // a newer pin replaced this one
+      place(named);
+      // Keep a city name the owner typed; replace one that came from the previous pick.
+      const updateCity = (current) => (!current || current === prevCity ? named.cityName || current : current);
+      if (target === "origin") setOriginCity(updateCity);
+      if (target === "destination") setDestinationCity(updateCity);
+    });
+  };
+
+  useEffect(() => {
+    if (!registerPinSink) return undefined;
+    registerPinSink(applyPin);
+    return () => registerPinSink(null);
+  });
 
   // Delete Bus
   const handleDeleteBus = async () => {
@@ -620,7 +838,39 @@ export default function OwnerDashboardPanel({
         </button>
       </div>
 
-      {registeredBus ? (
+      {registeredBus && isEditingRoute ? (
+        <OwnerRegistrationForm
+          mode="edit"
+          onCancel={handleCancelEditRoute}
+          routeChanged={routeStopsChanged}
+          isSharing={isSharing}
+          plateNumber={plateNumber}
+          setPlateNumber={setPlateNumber}
+          routeNumber={routeNumber}
+          setRouteNumber={setRouteNumber}
+          originCity={originCity}
+          setOriginCity={setOriginCity}
+          originLocation={originLocation}
+          setOriginLocation={setOriginLocation}
+          destinationCity={destinationCity}
+          setDestinationCity={setDestinationCity}
+          destinationLocation={destinationLocation}
+          setDestinationLocation={setDestinationLocation}
+          middleStops={middleStops}
+          newMiddleLocation={newMiddleLocation}
+          setNewMiddleLocation={setNewMiddleLocation}
+          handleAddMiddleCity={handleAddMiddleCity}
+          removeMiddleCity={removeMiddleCity}
+          handleDragStart={handleDragStart}
+          handleDragEnter={handleDragEnter}
+          handleDrop={handleDrop}
+          handleRegister={handleSaveRoute}
+          registering={savingRoute}
+          error={error}
+          activePinTarget={activePinTarget}
+          onRequestPin={onRequestPin}
+        />
+      ) : registeredBus ? (
         <>
           {error && (
             <div className="ui-notice ui-notice--error">
@@ -642,6 +892,10 @@ export default function OwnerDashboardPanel({
             handleSwitchDirection={handleSwitchDirection}
             handleSaveNextTrip={handleSaveNextTrip}
             isUpdatingDirection={isUpdatingDirection}
+            onEditRoute={handleStartEditRoute}
+            routeWarning={routeWarning}
+            autoStopNotice={autoStopNotice}
+            onDismissAutoStop={() => setAutoStopNotice(null)}
           />
         </>
       ) : (
@@ -669,6 +923,8 @@ export default function OwnerDashboardPanel({
           handleRegister={handleRegister}
           registering={registering}
           error={error}
+          activePinTarget={activePinTarget}
+          onRequestPin={onRequestPin}
         />
       )}
     </div>

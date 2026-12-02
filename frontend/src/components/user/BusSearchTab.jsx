@@ -189,6 +189,10 @@ export default function BusSearchTab({
   pinPickerMode,
   setPinPickerMode,
 }) {
+  // Buses that have already passed the passenger's stop are of no use to them, so they are not listed.
+  const visibleBuses = displayBuses.filter((bus) => bus.progress?.status !== "passed");
+  const passedCount = displayBuses.length - visibleBuses.length;
+
   const isSearchActive =
     Boolean(selectedBusOrigin) ||
     Boolean(busOriginQuery) ||
@@ -262,20 +266,20 @@ export default function BusSearchTab({
         <section className="planner-results" aria-label="Matching buses">
           <header className="planner-results-header">
             <span className="ui-section-title">
-              {displayBuses.length === 1 ? "1 bus" : `${displayBuses.length} buses`}
+              {visibleBuses.length === 1 ? "1 bus" : `${visibleBuses.length} buses`}
             </span>
             <button type="button" onClick={handleClearBusSearch} className="ui-btn ui-btn--ghost ui-btn--sm">
               Clear
             </button>
           </header>
 
-          {displayBuses.length > 0 && !passengerLocation && (
+          {visibleBuses.length > 0 && !passengerLocation && (
             <p className="ui-hint">Set your stop to see when each bus reaches you</p>
           )}
 
-          {displayBuses.length > 0 ? (
+          {visibleBuses.length > 0 ? (
             <ul className="bus-list">
-              {displayBuses.map((bus) => {
+              {visibleBuses.map((bus) => {
                 const isLive = Boolean(bus.isLive);
                 const isScheduled = !isLive && Boolean(bus.nextDepartureTime);
                 const { from, to, isReverse } = getTripEnds(bus);
@@ -284,7 +288,7 @@ export default function BusSearchTab({
                   <li key={bus.id}>
                     <button
                       type="button"
-                      className={`bus-row ${selectedBus?.id === bus.id ? "is-selected" : ""} ${bus.progress?.status === "passed" ? "is-passed" : ""}`}
+                      className={`bus-row ${selectedBus?.id === bus.id ? "is-selected" : ""}`}
                       onClick={() => handleSelectBus(bus)}
                     >
                       <span className={`ui-plate ${isLive ? "ui-plate--live" : ""}`}>
@@ -312,6 +316,11 @@ export default function BusSearchTab({
                 );
               })}
             </ul>
+          ) : passedCount > 0 ? (
+            <div className="ui-empty">
+              <strong>Every bus on this route has passed your stop</strong>
+              <span>The next bus shows up here once it is on its way</span>
+            </div>
           ) : (
             <div className="ui-empty">
               <strong>No buses on this route yet</strong>

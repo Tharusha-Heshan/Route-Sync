@@ -228,3 +228,30 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Pin on map */
+.reg-field-head {
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.reg-pin-btn {
+  margin-right: -6px;
+}
+
+.reg-pin-btn.is-compact {
+  width: 32px;
+  padding: 0;
+  margin-right: 0;
+}
+
+.reg-add-pin {
+  margin-top: 6px;
+}
+
+.reg-add-pin .reg-pin-btn {
+  margin-left: -8px;
+}

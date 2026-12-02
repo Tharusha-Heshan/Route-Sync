@@ -31,3 +31,9 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Local secrets and credentials ###
+src/main/resources/application-local.properties
+serviceAccountKey.json
+src/main/resources/serviceAccountKey.json
+*.log

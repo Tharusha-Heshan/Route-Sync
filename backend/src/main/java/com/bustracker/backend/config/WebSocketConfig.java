@@ -1,6 +1,8 @@
 package com.bustracker.backend.config;
 
-import com.bustracker.backend.handler.BusWebSocketHandler;
+import com.bustracker.backend.security.WebSocketAuthInterceptor;
+
+import com.bustracker.backend.websocket.BusWebSocketHandler;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;

@@ -1,6 +1,6 @@
 package com.bustracker.backend.repository;
 
-import com.bustracker.backend.model.Owner;
+import com.bustracker.backend.entity.Owner;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

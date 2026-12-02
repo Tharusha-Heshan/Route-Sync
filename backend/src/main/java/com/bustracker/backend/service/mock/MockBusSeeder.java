@@ -1,13 +1,17 @@
 package com.bustracker.backend.service.mock;
 
-import com.bustracker.backend.model.Bus;
-import com.bustracker.backend.model.Owner;
-import com.bustracker.backend.model.RouteLocation;
-import com.bustracker.backend.model.RouteWaypoint;
+import com.bustracker.backend.client.GoogleRoutesClient;
+import com.bustracker.backend.client.OsrmRoutesClient;
+import com.bustracker.backend.util.PolylineDecoder;
+
+import com.bustracker.backend.entity.Bus;
+import com.bustracker.backend.entity.Owner;
+import com.bustracker.backend.entity.RouteLocation;
+import com.bustracker.backend.entity.RouteWaypoint;
 import com.bustracker.backend.repository.BusRepository;
 import com.bustracker.backend.repository.OwnerRepository;
-import com.bustracker.backend.service.mock.GoogleRoutesClient.LatLngPoint;
-import com.bustracker.backend.service.mock.PolylineDecoder.LatLng;
+import com.bustracker.backend.client.GoogleRoutesClient.LatLngPoint;
+import com.bustracker.backend.util.PolylineDecoder.LatLng;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,7 +33,7 @@ public class MockBusSeeder implements CommandLineRunner {
     private final OwnerRepository ownerRepository;
     private final GoogleRoutesClient googleRoutesClient;
     private final OsrmRoutesClient osrmRoutesClient;
-    private final com.bustracker.backend.service.graph.TransitGraphService transitGraphService;
+    private final com.bustracker.backend.service.transit.TransitGraphService transitGraphService;
 
     @Value("${app.mock-buses.enabled:true}")
     private boolean mockBusesEnabled;
@@ -38,7 +42,7 @@ public class MockBusSeeder implements CommandLineRunner {
                           OwnerRepository ownerRepository,
                           GoogleRoutesClient googleRoutesClient,
                           OsrmRoutesClient osrmRoutesClient,
-                          com.bustracker.backend.service.graph.TransitGraphService transitGraphService) {
+                          com.bustracker.backend.service.transit.TransitGraphService transitGraphService) {
         this.busRepository = busRepository;
         this.ownerRepository = ownerRepository;
         this.googleRoutesClient = googleRoutesClient;

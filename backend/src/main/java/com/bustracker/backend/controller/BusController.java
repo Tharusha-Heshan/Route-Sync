@@ -1,14 +1,14 @@
 package com.bustracker.backend.controller;
 
-import com.bustracker.backend.DTOs.BusRegistrationRequest;
-import com.bustracker.backend.model.Bus;
-import com.bustracker.backend.model.Owner;
-import com.bustracker.backend.model.RouteLocation;
-import com.bustracker.backend.model.RouteWaypoint;
+import com.bustracker.backend.dto.request.BusRegistrationRequest;
+import com.bustracker.backend.entity.Bus;
+import com.bustracker.backend.entity.Owner;
+import com.bustracker.backend.entity.RouteLocation;
+import com.bustracker.backend.entity.RouteWaypoint;
 import com.bustracker.backend.repository.BusRepository;
 import com.bustracker.backend.repository.OwnerRepository;
-import com.bustracker.backend.service.BusSimulationService;
-import com.bustracker.backend.service.RouteDeviationMonitor;
+import com.bustracker.backend.service.bus.BusSimulationService;
+import com.bustracker.backend.service.bus.RouteDeviationMonitor;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseToken;
 import org.springframework.http.HttpStatus;
@@ -26,14 +26,14 @@ public class BusController {
     private final BusSimulationService simulationService;
     private final BusRepository busRepository;
     private final OwnerRepository ownerRepository;
-    private final com.bustracker.backend.service.graph.TransitGraphService transitGraphService;
+    private final com.bustracker.backend.service.transit.TransitGraphService transitGraphService;
     private final RouteDeviationMonitor routeDeviationMonitor;
 
     public BusController(
             BusSimulationService simulationService,
             BusRepository busRepository,
             OwnerRepository ownerRepository,
-            com.bustracker.backend.service.graph.TransitGraphService transitGraphService,
+            com.bustracker.backend.service.transit.TransitGraphService transitGraphService,
             RouteDeviationMonitor routeDeviationMonitor
     ) {
         this.routeDeviationMonitor = routeDeviationMonitor;

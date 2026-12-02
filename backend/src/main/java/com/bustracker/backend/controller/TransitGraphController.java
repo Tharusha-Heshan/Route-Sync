@@ -1,6 +1,6 @@
 package com.bustracker.backend.controller;
 
-import com.bustracker.backend.service.graph.TransitGraphService;
+import com.bustracker.backend.service.transit.TransitGraphService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;

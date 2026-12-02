@@ -1,8 +1,8 @@
 package com.bustracker.backend.controller;
 
-import com.bustracker.backend.service.graph.DirectRouteOption;
-import com.bustracker.backend.service.graph.JourneyPlan;
-import com.bustracker.backend.service.graph.TransitGraphService;
+import com.bustracker.backend.dto.response.DirectRouteOption;
+import com.bustracker.backend.dto.response.JourneyPlan;
+import com.bustracker.backend.service.transit.TransitGraphService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 

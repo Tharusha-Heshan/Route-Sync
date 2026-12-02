@@ -1,9 +1,11 @@
 package com.bustracker.backend.service.mock;
 
-import com.bustracker.backend.model.Bus;
+import com.bustracker.backend.util.PolylineDecoder;
+
+import com.bustracker.backend.entity.Bus;
 import com.bustracker.backend.repository.BusRepository;
-import com.bustracker.backend.service.BusSimulationService;
-import com.bustracker.backend.service.mock.PolylineDecoder.LatLng;
+import com.bustracker.backend.service.bus.BusSimulationService;
+import com.bustracker.backend.util.PolylineDecoder.LatLng;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;

@@ -1,6 +1,6 @@
 package com.bustracker.backend.controller;
 
-import com.bustracker.backend.service.LocationSearchService;
+import com.bustracker.backend.service.location.LocationSearchService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 

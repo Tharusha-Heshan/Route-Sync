@@ -21,6 +21,17 @@ export async function apiFetch(path, { method = "GET", body, user, headers = {},
   });
 }
 
+/** The server's {"error": "..."} message from a failed response, or the fallback text. */
+export async function readError(res, fallback) {
+  try {
+    const body = await res.json();
+    if (body?.error) return body.error;
+  } catch {
+    // not JSON
+  }
+  return fallback;
+}
+
 /** Query string from an object, skipping null/undefined values. */
 export function toQuery(params) {
   const search = new URLSearchParams();

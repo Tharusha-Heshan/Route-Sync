@@ -5,8 +5,6 @@ import { onAuthStateChanged, signOut } from "firebase/auth";
 import FirebaseAuth from "@/components/auth/FirebaseAuth";
 import OwnerRegistrationForm from "./OwnerRegistrationForm";
 import OwnerLiveGpsHud from "./OwnerLiveGpsHud";
-import { computeRoadRoute } from "@/lib/routeDirections";
-import { computeH3CellsForPath } from "@/lib/h3Transit";
 import { reverseGeocode } from "@/lib/reverseGeocode";
 import "./OwnerDashboardPanel.css";
 import {
@@ -19,6 +17,7 @@ import {
   setNextTrip,
   updateBusRoute,
 } from "@/api/buses";
+import { readError } from "@/api/client";
 
 function isUsableStop(stop) {
   if (!stop) return false;
@@ -41,33 +40,6 @@ function savedStops(bus) {
     ? [...bus.waypoints].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)).map((wp) => wp.location || wp)
     : [];
   return [bus.originLocation, ...middle, bus.destinationLocation].filter(Boolean);
-}
-
-/** Road polyline and H3 cells for a stop list (one Google Routes call, straight lines as a fallback). */
-async function computeRouteGeometry(stops) {
-  const usable = stops.filter(isUsableStop);
-  let routePolyline = null;
-  let h3Cells = [];
-  try {
-    if (usable.length >= 2) {
-      const routeResult = await computeRoadRoute(usable);
-      // Prefer the compact Google encoded polyline (~3 KB instead of ~600 KB)
-      if (routeResult?.encodedPolyline) {
-        routePolyline = routeResult.encodedPolyline;
-      } else if (routeResult?.path?.length > 0) {
-        routePolyline = JSON.stringify(routeResult.path);
-      }
-      if (routeResult?.path?.length > 0) {
-        h3Cells = computeH3CellsForPath(routeResult.path, 9);
-      }
-    }
-  } catch (routeErr) {
-    console.warn("Could not calculate the road polyline:", routeErr);
-  }
-  if (h3Cells.length === 0 && usable.length > 0) {
-    h3Cells = computeH3CellsForPath(usable, 9);
-  }
-  return { routePolyline, h3Cells };
 }
 
 function toLocationPayload(loc, cityOverride) {
@@ -138,6 +110,7 @@ export default function OwnerDashboardPanel({
 
   const savedRouteKey = stopsKey(savedStops(registeredBus));
   const savedPolyline = registeredBus?.routePolyline || null;
+  const savedH3Cells = registeredBus?.h3Cells || null;
 
   useEffect(() => {
     if (!onPathChange) return;
@@ -180,11 +153,14 @@ export default function OwnerDashboardPanel({
       // While the stops are being edited the stored road path no longer matches, so the preview redraws it.
       routePolyline:
         savedPolyline && stopsKey(baseStops) === savedRouteKey ? savedPolyline : null,
+      // Coverage cells come from the server with the stored road path
+      h3Cells: savedPolyline && stopsKey(baseStops) === savedRouteKey ? savedH3Cells : null,
     });
   }, [
     registeredBus?.busId,
     registeredBus?.travelDirection,
     savedPolyline,
+    savedH3Cells,
     savedRouteKey,
     isEditingRoute,
     originCity,
@@ -484,12 +460,7 @@ export default function OwnerDashboardPanel({
     setError(null);
 
     try {
-      const { routePolyline: computedPolyline, h3Cells: computedH3Cells } = await computeRouteGeometry([
-        originLocation,
-        ...middleStops.map((s) => s.location).filter(Boolean),
-        destinationLocation,
-      ]);
-
+      // Only the stops are sent: the server works out the road path and coverage itself.
       const payload = {
         plateNumber: plateNumber.trim(),
         routeNumber: routeNumber.trim(),
@@ -499,8 +470,6 @@ export default function OwnerDashboardPanel({
         destinationLocation,
         // The backend reads the stops in between from middleStops
         middleStops: middleStops.map((stop) => toLocationPayload(stop.location)).filter(Boolean),
-        routePolyline: computedPolyline,
-        h3Cells: computedH3Cells,
       };
 
       const res = await registerBus(user, payload);
@@ -514,8 +483,7 @@ export default function OwnerDashboardPanel({
           onRegistered(data);
         }
       } else {
-        const errText = await res.text();
-        setError(errText || "Registration failed. Check the details and try again");
+        setError(await readError(res, "Registration failed. Check the details and try again"));
       }
     } catch (err) {
       console.error("Bus registration exception:", err);
@@ -557,16 +525,7 @@ export default function OwnerDashboardPanel({
     setError(null);
 
     try {
-      // Only redraw the road path when the stops moved; renames and plate changes reuse the stored one.
-      let geometry = { routePolyline: null, h3Cells: [] };
-      if (routeStopsChanged || !registeredBus.routePolyline) {
-        geometry = await computeRouteGeometry([
-          originLocation,
-          ...middleStops.map((s) => s.location).filter(Boolean),
-          destinationLocation,
-        ]);
-      }
-
+      // The server redraws the road path only when the stops moved.
       const res = await updateBusRoute(user, registeredBus.busId, {
         plateNumber: plateNumber.trim(),
         routeNumber: routeNumber.trim(),
@@ -575,8 +534,6 @@ export default function OwnerDashboardPanel({
         originLocation: toLocationPayload(originLocation, originCity),
         destinationLocation: toLocationPayload(destinationLocation, destinationCity),
         middleStops: middleStops.map((stop) => toLocationPayload(stop.location)).filter(Boolean),
-        routePolyline: geometry.routePolyline,
-        h3Cells: geometry.h3Cells,
       });
 
       if (res.ok) {

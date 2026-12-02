@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { loadGoogleMaps } from "@/lib/loadGoogleMaps";
+import { getTrafficEta } from "@/api/eta";
 
 const TRAFFIC_REFRESH_MS = 20000;
 
 /**
- * Traffic-aware minutes from a live bus to a stop, from Google Routes, throttled to one request
- * per key every 20s. Returns { key, minutes, remainingMetersAtRequest } for the current key, or null.
+ * Traffic-aware minutes from a live bus to a stop, from the server (which asks Google with its own key
+ * and shares answers between passengers at the same stop), throttled to one request per key every 20s. Returns { key, minutes, remainingMetersAtRequest } for the current key, or null.
  * Use with withTrafficEta() so the distance-based progress stays the source of truth for passed/arriving.
  */
 export function useTrafficEta({ key, liveBus, stopPoint, remainingMeters, enabled }) {
@@ -37,27 +37,18 @@ export function useTrafficEta({ key, liveBus, stopPoint, remainingMeters, enable
     // (Not cancelled on each position tick, or a slow response would be lost for the throttle window.)
     const isCurrent = () => mountedRef.current && currentKeyRef.current === key;
     const remainingMetersAtRequest = remainingMeters;
-    const origin = { lat: Number(liveBus.latitude), lng: Number(liveBus.longitude) };
-    const destination = { lat: stopPoint.latitude, lng: stopPoint.longitude };
+    // The server reads the bus position from live tracking; only the bus and the stop are sent.
+    const busId = liveBus.id;
 
     (async () => {
       try {
-        const googleMaps = await loadGoogleMaps();
-        const { Route: GoogleRoute } = await googleMaps.importLibrary("routes");
-        const result = await GoogleRoute.computeRoutes({
-          origin,
-          destination,
-          travelMode: "DRIVING",
-          routingPreference: "TRAFFIC_AWARE",
-          fields: ["durationMillis"],
-        });
-        const durationMillis = Number(result?.routes?.[0]?.durationMillis);
+        const minutes = await getTrafficEta(busId, stopPoint);
         if (!isCurrent()) return;
-        if (!Number.isFinite(durationMillis) || durationMillis <= 0) {
+        if (minutes == null) {
           setTrafficEta(null);
           return;
         }
-        setTrafficEta({ key, minutes: durationMillis / 60000, remainingMetersAtRequest });
+        setTrafficEta({ key, minutes, remainingMetersAtRequest });
       } catch (error) {
         // Fall back to the distance-based estimate.
         console.warn("Traffic-aware ETA unavailable:", error);

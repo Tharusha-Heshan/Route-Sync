@@ -361,6 +361,12 @@ public class TransitGraphService {
         return coords;
     }
 
+    /** H3 res-9 cells along an encoded road polyline, in route order (server-side, never from clients). */
+    public List<String> computeH3Cells(String encodedPolyline) {
+        if (encodedPolyline == null || encodedPolyline.isBlank()) return Collections.emptyList();
+        return resolveH3Cells(new Bus(), PolylineDecoder.decode(encodedPolyline));
+    }
+
     private List<String> resolveH3Cells(Bus bus) {
         return resolveH3Cells(bus, resolvePolylinePoints(bus));
     }

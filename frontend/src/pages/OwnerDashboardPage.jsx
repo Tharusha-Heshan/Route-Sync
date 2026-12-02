@@ -4,8 +4,21 @@ import BusMap from "@/components/map/BusMap";
 import { ChevronRight, Route as RouteIcon } from "lucide-react";
 import AppTopbar from "@/components/layout/AppTopbar";
 import { COLORS } from "@/lib/theme";
-import { computeRoadRoute, decodePolyline } from "@/lib/routeDirections";
-import { computeH3CellsForPath } from "@/lib/h3Transit";
+import { decodePolyline } from "@/lib/routeDirections";
+import { auth } from "@/lib/firebase";
+import { previewBusRoute } from "@/api/buses";
+import { readError } from "@/api/client";
+
+function toStopPayload(loc) {
+  if (!loc) return null;
+  return {
+    placeId: loc.placeId || null,
+    placeName: loc.placeName || null,
+    cityName: loc.cityName || "",
+    latitude: Number(loc.latitude),
+    longitude: Number(loc.longitude),
+  };
+}
 import "./OwnerDashboardPage.css";
 
 export default function OwnerDashboardPage() {
@@ -168,23 +181,37 @@ export default function OwnerDashboardPage() {
       }
     }
 
-    // 2. SLOW PATH: If no stored polyline exists (e.g. during registration), compute via Google Routes API
+    // 2. No stored road path yet (registering, or stops edited): the server computes a preview.
+    // Stops go in their saved (outbound) order; the path is flipped for display on a return trip.
     setRouteStats({ distance: null, duration: null, loading: true });
 
     try {
-      const result = await computeRoadRoute(stopCoords);
+      const user = auth.currentUser;
+      if (!user) throw new Error("Sign in to preview the road path");
+      const res = await previewBusRoute(user, {
+        originLocation: toStopPayload(pathData.routeOrigin),
+        middleStops: (pathData.middleStops || []).map((s) => toStopPayload(s.location)).filter(Boolean),
+        destinationLocation: toStopPayload(pathData.routeDestination),
+      });
+      if (!res.ok) throw new Error(await readError(res, `Route preview failed (${res.status})`));
+      const result = await res.json();
+
+      let path = decodePolyline(result.encodedPolyline || "");
+      if (path.length < 2) throw new Error("The server returned an empty road path");
+      if (travelDirection === "REVERSE") path = [...path].reverse();
 
       setPreviewRoute({
         id: "preview-route",
         name: `${originCity || "Origin"} → ${destinationCity || "Destination"}`,
         color: COLORS.accent,
-        path: result.path,
-        stopMarkers: result.stopMarkers,
+        path,
+        stopMarkers: fallbackMarkers,
+        h3Cells: Array.isArray(result.h3Cells) ? result.h3Cells : [],
       });
 
       setRouteStats({
-        distance: result.distanceKm,
-        duration: result.durationText,
+        distance: result.distanceMeters ? `${(result.distanceMeters / 1000).toFixed(1)} km` : null,
+        duration: result.durationSeconds ? `${Math.round(result.durationSeconds / 60)} min` : null,
         loading: false,
       });
     } catch (error) {
@@ -222,14 +249,8 @@ export default function OwnerDashboardPage() {
         ]
       : [];
 
-  // Compute H3 hexagons along the preview route path (or fallback to stops)
-  const h3Hexagons = React.useMemo(() => {
-    const points =
-      previewRoute?.path && previewRoute.path.length > 0
-        ? previewRoute.path
-        : pathData.stops;
-    return computeH3CellsForPath(points, 9);
-  }, [previewRoute?.path, pathData.stops]);
+  // Coverage cells come from the server: the preview's, or the saved route's
+  const h3Hexagons = previewRoute?.h3Cells || pathData.h3Cells || [];
 
   const stopCount = pathData.stops.length;
 

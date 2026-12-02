@@ -16,6 +16,10 @@ export const getMyBus = (user) => apiFetch("/api/buses/my-bus", { user });
 export const registerBus = (user, payload) =>
   apiFetch("/api/buses/register", { method: "POST", user, body: payload });
 
+/** Road path for the form's stops, computed by the server: { encodedPolyline, distanceMeters, durationSeconds, h3Cells }. */
+export const previewBusRoute = (user, stops) =>
+  apiFetch("/api/buses/route-preview", { method: "POST", user, body: stops });
+
 export const updateBusRoute = (user, busId, payload) =>
   apiFetch(`/api/buses/${busId}/route`, { method: "PUT", user, body: payload });
 

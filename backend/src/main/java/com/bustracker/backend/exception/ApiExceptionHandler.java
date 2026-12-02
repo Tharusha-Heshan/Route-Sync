@@ -1,6 +1,7 @@
 package com.bustracker.backend.exception;
 
 import com.bustracker.backend.controller.BusController;
+import com.bustracker.backend.controller.EtaController;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -10,8 +11,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.Map;
 
-/** Error responses for the owner bus API, always shaped {"error": "..."}. */
-@RestControllerAdvice(assignableTypes = BusController.class)
+/** Error responses for the bus and ETA APIs, always shaped {"error": "..."}. */
+@RestControllerAdvice(assignableTypes = {BusController.class, EtaController.class})
 public class ApiExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);

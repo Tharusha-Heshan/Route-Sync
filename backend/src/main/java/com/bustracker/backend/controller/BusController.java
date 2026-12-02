@@ -3,6 +3,7 @@ package com.bustracker.backend.controller;
 import com.bustracker.backend.dto.request.BusRegistrationRequest;
 import com.bustracker.backend.entity.Bus;
 import com.bustracker.backend.security.OwnerAuthService;
+import com.bustracker.backend.security.RateLimiter;
 import com.bustracker.backend.service.bus.BusService;
 import com.google.firebase.auth.FirebaseToken;
 import org.springframework.http.ResponseEntity;
@@ -24,12 +25,16 @@ public class BusController {
 
     private static final String AUTH = "Authorization";
 
+    private static final int PREVIEWS_PER_HOUR = 30;
+
     private final BusService busService;
     private final OwnerAuthService ownerAuth;
+    private final RateLimiter rateLimiter;
 
-    public BusController(BusService busService, OwnerAuthService ownerAuth) {
+    public BusController(BusService busService, OwnerAuthService ownerAuth, RateLimiter rateLimiter) {
         this.busService = busService;
         this.ownerAuth = ownerAuth;
+        this.rateLimiter = rateLimiter;
     }
 
     // -------------------------------------------------
@@ -75,6 +80,18 @@ public class BusController {
                                          @RequestBody BusRegistrationRequest request) {
         FirebaseToken token = ownerAuth.verify(authorization);
         return ResponseEntity.ok(busService.registerBus(token.getUid(), token.getEmail(), request));
+    }
+
+    /**
+     * Road path for the stops in the owner's form, computed on the server (Google, then OSRM).
+     * Nothing is stored; registering or saving the route computes it again from the stops.
+     */
+    @PostMapping("/route-preview")
+    public ResponseEntity<?> previewRoute(@RequestHeader(value = AUTH, required = false) String authorization,
+                                          @RequestBody BusRegistrationRequest request) {
+        String ownerUid = ownerAuth.requireOwnerUid(authorization);
+        rateLimiter.check("route-preview:" + ownerUid, PREVIEWS_PER_HOUR, 3_600_000L);
+        return ResponseEntity.ok(busService.previewRoute(request));
     }
 
     /** Body {"active": true|false}; without it, sharing is toggled. */

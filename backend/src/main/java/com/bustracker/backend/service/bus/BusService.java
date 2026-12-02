@@ -8,6 +8,7 @@ import com.bustracker.backend.entity.RouteWaypoint;
 import com.bustracker.backend.exception.ApiException;
 import com.bustracker.backend.repository.BusRepository;
 import com.bustracker.backend.repository.OwnerRepository;
+import com.bustracker.backend.service.route.RoadRouteService;
 import com.bustracker.backend.service.transit.TransitGraphService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
@@ -32,6 +33,9 @@ public class BusService {
     private final BusSimulationService simulationService;
     private final TransitGraphService transitGraphService;
     private final RouteDeviationMonitor routeDeviationMonitor;
+    private final RouteStopsValidator routeStopsValidator;
+    private final RoadRouteService roadRouteService;
+    private final GpsSanityChecker gpsSanityChecker;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public BusService(
@@ -39,13 +43,19 @@ public class BusService {
             OwnerRepository ownerRepository,
             BusSimulationService simulationService,
             TransitGraphService transitGraphService,
-            RouteDeviationMonitor routeDeviationMonitor
+            RouteDeviationMonitor routeDeviationMonitor,
+            RouteStopsValidator routeStopsValidator,
+            RoadRouteService roadRouteService,
+            GpsSanityChecker gpsSanityChecker
     ) {
         this.busRepository = busRepository;
         this.ownerRepository = ownerRepository;
         this.simulationService = simulationService;
         this.transitGraphService = transitGraphService;
         this.routeDeviationMonitor = routeDeviationMonitor;
+        this.routeStopsValidator = routeStopsValidator;
+        this.roadRouteService = roadRouteService;
+        this.gpsSanityChecker = gpsSanityChecker;
     }
 
     // -------------------------------------------------
@@ -87,10 +97,7 @@ public class BusService {
     }
 
     public Map<String, Object> registerBus(String ownerUid, String ownerEmail, BusRegistrationRequest request) {
-        if (isBlank(request.getPlateNumber()) || isBlank(request.getRouteNumber())
-                || request.getOriginLocation() == null || request.getDestinationLocation() == null) {
-            throw ApiException.badRequest("Plate number, route number, origin and destination are required.");
-        }
+        routeStopsValidator.validate(request);
 
         Owner owner = ownerRepository.findById(ownerUid)
                 .orElseGet(() -> ownerRepository.save(new Owner(ownerUid, ownerEmail)));
@@ -129,8 +136,7 @@ public class BusService {
         bus.setOriginLocation(originLocation);
         bus.setDestinationLocation(destinationLocation);
         bus.setWaypoints(waypoints);
-        bus.setRoutePolyline(request.getRoutePolyline());
-        bus.setH3Cells(toH3Json(request.getH3Cells()));
+        applyServerRoute(bus, requireRoadRoute(routeStops(originLocation, waypoints, destinationLocation)));
         bus.setActive(true);
         bus.setOwner(owner);
 
@@ -154,6 +160,7 @@ public class BusService {
         response.put("destinationLocation", destinationLocation);
         response.put("waypoints", waypoints);
         response.put("routePolyline", bus.getRoutePolyline());
+        response.put("h3Cells", parseH3(bus.getH3Cells()));
         response.put("active", true);
         return response;
     }
@@ -168,8 +175,9 @@ public class BusService {
         bus.setActive(activeState);
         busRepository.save(bus);
 
-        // A new sharing session starts the off-route check from scratch.
+        // A new sharing session starts the off-route and GPS checks from scratch.
         routeDeviationMonitor.reset(bus.getId());
+        gpsSanityChecker.reset(bus.getId());
 
         if (!activeState) {
             // Stop broadcasting this bus.
@@ -216,10 +224,7 @@ public class BusService {
      */
     @Transactional
     public Map<String, Object> updateRoute(Bus bus, String ownerUid, BusRegistrationRequest request) {
-        if (request == null || isBlank(request.getPlateNumber()) || isBlank(request.getRouteNumber())
-                || request.getOriginLocation() == null || request.getDestinationLocation() == null) {
-            throw ApiException.badRequest("Plate number, route number, start and end are required.");
-        }
+        routeStopsValidator.validate(request);
 
         RouteLocation originLocation = convertLocation(request.getOriginLocation());
         RouteLocation destinationLocation = convertLocation(request.getDestinationLocation());
@@ -240,6 +245,13 @@ public class BusService {
             }
         }
 
+        // Recompute the road only when the stops moved (renames and plate changes reuse the stored path).
+        List<RouteLocation> newStops = routeStops(originLocation, waypoints, destinationLocation);
+        boolean stopsChanged = !stopsKey(newStops).equals(stopsKey(currentStops(bus)));
+        RoadRouteService.RoadRoute newRoute = (stopsChanged || isBlank(bus.getRoutePolyline()))
+                ? requireRoadRoute(newStops)
+                : null;
+
         bus.setPlateNumber(request.getPlateNumber().trim());
         bus.setRouteNumber(request.getRouteNumber().trim());
         if (!isBlank(request.getBusType())) bus.setBusType(request.getBusType().trim());
@@ -253,9 +265,8 @@ public class BusService {
             bus.getWaypoints().addAll(waypoints);
         }
 
-        if (!isBlank(request.getRoutePolyline())) {
-            bus.setRoutePolyline(request.getRoutePolyline());
-            bus.setH3Cells(toH3Json(request.getH3Cells()));
+        if (newRoute != null) {
+            applyServerRoute(bus, newRoute);
         }
 
         busRepository.save(bus);
@@ -318,6 +329,11 @@ public class BusService {
         double longitude = Double.parseDouble(String.valueOf(payload.get("longitude")));
         Double accuracy = parseOptionalDouble(payload.get("accuracy"));
 
+        String rejected = gpsSanityChecker.check(id, latitude, longitude, System.currentTimeMillis());
+        if (rejected != null) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, rejected, Map.of("rejected", true, "active", true));
+        }
+
         RouteDeviationMonitor.Result deviation =
                 routeDeviationMonitor.check(bus, latitude, longitude, accuracy, System.currentTimeMillis());
 
@@ -353,6 +369,7 @@ public class BusService {
     public void deleteBus(Bus bus) {
         simulationService.removeBus(bus.getId());
         routeDeviationMonitor.reset(bus.getId());
+        gpsSanityChecker.reset(bus.getId());
 
         Owner owner = bus.getOwner();
         if (owner != null) {
@@ -385,7 +402,83 @@ public class BusService {
         response.put("nextDepartureTime", bus.getNextDepartureTime());
         response.put("nextTripDirection", bus.getNextTripDirection());
         response.put("routePolyline", bus.getRoutePolyline());
+        response.put("h3Cells", parseH3(bus.getH3Cells()));
         return response;
+    }
+
+    // -------------------------------------------------
+    // Server-side route geometry
+    // -------------------------------------------------
+
+    /** Road path preview for the owner's form; nothing is stored. */
+    public Map<String, Object> previewRoute(BusRegistrationRequest request) {
+        routeStopsValidator.validateStops(request);
+        List<RouteLocation> stops = new ArrayList<>();
+        stops.add(convertLocation(request.getOriginLocation()));
+        if (request.getMiddleStops() != null) {
+            for (BusRegistrationRequest.RouteLocationRequest s : request.getMiddleStops()) {
+                RouteLocation loc = convertLocation(s);
+                if (loc != null) stops.add(loc);
+            }
+        }
+        stops.add(convertLocation(request.getDestinationLocation()));
+
+        RoadRouteService.RoadRoute route = requireRoadRoute(stops);
+        Map<String, Object> response = new HashMap<>();
+        response.put("encodedPolyline", route.encodedPolyline());
+        response.put("distanceMeters", route.distanceMeters());
+        response.put("durationSeconds", route.durationSeconds());
+        response.put("h3Cells", transitGraphService.computeH3Cells(route.encodedPolyline()));
+        return response;
+    }
+
+    private RoadRouteService.RoadRoute requireRoadRoute(List<RouteLocation> stops) {
+        RoadRouteService.RoadRoute route = roadRouteService.computeRoute(stops);
+        if (route == null) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Could not find a road route between these stops. Check the stops and try again.");
+        }
+        return route;
+    }
+
+    private void applyServerRoute(Bus bus, RoadRouteService.RoadRoute route) {
+        bus.setRoutePolyline(route.encodedPolyline());
+        bus.setH3Cells(toH3Json(transitGraphService.computeH3Cells(route.encodedPolyline())));
+    }
+
+    private static List<RouteLocation> routeStops(RouteLocation origin, List<RouteWaypoint> waypoints, RouteLocation destination) {
+        List<RouteLocation> stops = new ArrayList<>();
+        stops.add(origin);
+        for (RouteWaypoint wp : waypoints) {
+            if (wp.getLocation() != null) stops.add(wp.getLocation());
+        }
+        stops.add(destination);
+        return stops;
+    }
+
+    private static List<RouteLocation> currentStops(Bus bus) {
+        List<RouteWaypoint> waypoints = bus.getWaypoints() == null ? List.of() : new ArrayList<>(bus.getWaypoints());
+        waypoints = new ArrayList<>(waypoints);
+        waypoints.sort((a, b) -> Integer.compare(a.getOrderIndex(), b.getOrderIndex()));
+        return routeStops(bus.getOriginLocation(), waypoints, bus.getDestinationLocation());
+    }
+
+    /** Stop identity by position (6 decimals), so renaming a stop doesn't count as a route change. */
+    private static String stopsKey(List<RouteLocation> stops) {
+        StringBuilder sb = new StringBuilder();
+        for (RouteLocation s : stops) {
+            if (s == null) continue;
+            sb.append(String.format(java.util.Locale.ROOT, "%.6f,%.6f|", s.getLatitude(), s.getLongitude()));
+        }
+        return sb.toString();
+    }
+
+    private List<String> parseH3(String json) {
+        if (isBlank(json)) return List.of();
+        try {
+            return objectMapper.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {});
+        } catch (Exception e) {
+            return List.of();
+        }
     }
 
     private String toH3Json(List<String> cells) {

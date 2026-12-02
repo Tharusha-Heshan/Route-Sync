@@ -16,6 +16,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Google Routes API v2 (computeRoutes) with the server key ({@code google.maps.api-key}).
+ * Use a key restricted to the Routes API and the server's IP; browser keys (HTTP-referrer
+ * restricted) are rejected by Google when called from a server.
+ */
 @Service
 public class GoogleRoutesClient {
 
@@ -32,83 +37,95 @@ public class GoogleRoutesClient {
 
     public record LatLngPoint(double latitude, double longitude) {}
 
-    /**
-     * Compute road route polyline from Google Routes API v2.
-     * Returns Google's encodedPolyline string.
-     */
+    /** A road route: Google encoded polyline, length and typical (traffic-unaware) duration. */
+    public record RoadRoute(String encodedPolyline, int distanceMeters, Integer durationSeconds) {}
+
+    public boolean isConfigured() {
+        return apiKey != null && !apiKey.trim().isEmpty();
+    }
+
+    /** Road route through the stops (intermediates are pass-through points), or null if unavailable. */
+    public RoadRoute computeRoute(LatLngPoint origin, List<LatLngPoint> intermediates, LatLngPoint destination) {
+        Map<String, Object> body = baseRequest(origin, destination);
+        if (intermediates != null && !intermediates.isEmpty()) {
+            body.put("intermediates", intermediates.stream().map(pt -> Map.of(
+                    "via", true,
+                    "location", Map.of("latLng", latLng(pt))
+            )).toList());
+        }
+        body.put("routingPreference", "TRAFFIC_UNAWARE");
+        body.put("polylineQuality", "HIGH_QUALITY");
+        body.put("polylineEncoding", "ENCODED_POLYLINE");
+
+        JsonNode route = post(body, "routes.polyline.encodedPolyline,routes.distanceMeters,routes.duration");
+        if (route == null) return null;
+        String encoded = route.path("polyline").path("encodedPolyline").asText("");
+        if (encoded.isBlank()) return null;
+        return new RoadRoute(encoded, route.path("distanceMeters").asInt(0), parseSeconds(route.path("duration").asText("")));
+    }
+
+    /** Kept for callers that only need the polyline. */
     public String computeEncodedRoadPolyline(LatLngPoint origin, List<LatLngPoint> intermediates, LatLngPoint destination) {
-        if (apiKey == null || apiKey.trim().isEmpty()) {
-            log.warn("No google.maps.api-key configured. Cannot call Google Routes API.");
+        RoadRoute route = computeRoute(origin, intermediates, destination);
+        return route != null ? route.encodedPolyline() : null;
+    }
+
+    /** Driving time with current traffic between two points, in seconds, or null if unavailable. */
+    public Integer computeTrafficDurationSeconds(LatLngPoint origin, LatLngPoint destination) {
+        Map<String, Object> body = baseRequest(origin, destination);
+        body.put("routingPreference", "TRAFFIC_AWARE");
+        JsonNode route = post(body, "routes.duration");
+        return route == null ? null : parseSeconds(route.path("duration").asText(""));
+    }
+
+    private Map<String, Object> baseRequest(LatLngPoint origin, LatLngPoint destination) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("origin", Map.of("location", Map.of("latLng", latLng(origin))));
+        body.put("destination", Map.of("location", Map.of("latLng", latLng(destination))));
+        body.put("travelMode", "DRIVE");
+        return body;
+    }
+
+    private static Map<String, Object> latLng(LatLngPoint pt) {
+        return Map.of("latitude", pt.latitude(), "longitude", pt.longitude());
+    }
+
+    /** Sends a computeRoutes request and returns the first route, or null. */
+    private JsonNode post(Map<String, Object> body, String fieldMask) {
+        if (!isConfigured()) {
+            log.debug("No google.maps.api-key configured; skipping Google Routes call");
             return null;
         }
-
         try {
-            Map<String, Object> requestBody = new HashMap<>();
-
-            requestBody.put("origin", Map.of(
-                    "location", Map.of("latLng", Map.of(
-                            "latitude", origin.latitude(),
-                            "longitude", origin.longitude()
-                    ))
-            ));
-
-            requestBody.put("destination", Map.of(
-                    "location", Map.of("latLng", Map.of(
-                            "latitude", destination.latitude(),
-                            "longitude", destination.longitude()
-                    ))
-            ));
-
-            if (intermediates != null && !intermediates.isEmpty()) {
-                var intermediatesList = intermediates.stream().map(pt -> Map.of(
-                        "via", true,
-                        "location", Map.of("latLng", Map.of(
-                                "latitude", pt.latitude(),
-                                "longitude", pt.longitude()
-                        ))
-                )).toList();
-                requestBody.put("intermediates", intermediatesList);
-            }
-
-            requestBody.put("travelMode", "DRIVING");
-            requestBody.put("routingPreference", "TRAFFIC_UNAWARE");
-            requestBody.put("polylineQuality", "HIGH_QUALITY");
-            requestBody.put("polylineEncoding", "ENCODED_POLYLINE");
-
-            String jsonPayload = objectMapper.writeValueAsString(requestBody);
-
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(ROUTES_API_URL))
                     .timeout(Duration.ofSeconds(15))
                     .header("Content-Type", "application/json")
                     .header("X-Goog-Api-Key", apiKey.trim())
-                    .header("X-Goog-FieldMask", "routes.polyline.encodedPolyline,routes.distanceMeters,routes.duration")
-                    .header("Referer", "http://localhost:5173/")
-                    .header("Origin", "http://localhost:5173")
-                    .POST(HttpRequest.BodyPublishers.ofString(jsonPayload))
+                    .header("X-Goog-FieldMask", fieldMask)
+                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
                     .build();
 
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-
-            if (response.statusCode() == 200) {
-                JsonNode root = objectMapper.readTree(response.body());
-                JsonNode routes = root.path("routes");
-                if (routes.isArray() && !routes.isEmpty()) {
-                    String encoded = routes.get(0).path("polyline").path("encodedPolyline").asText();
-                    if (encoded != null && !encoded.trim().isEmpty()) {
-                        int distanceMeters = routes.get(0).path("distanceMeters").asInt(0);
-                        String duration = routes.get(0).path("duration").asText("");
-                        log.info("Google Routes API success: {} meters, duration: {}", distanceMeters, duration);
-                        return encoded;
-                    }
-                }
-            } else {
-                log.error("Google Routes API error (HTTP {}): {}", response.statusCode(), response.body());
+            if (response.statusCode() != 200) {
+                log.warn("Google Routes API error (HTTP {}): {}", response.statusCode(), response.body());
+                return null;
             }
-
+            JsonNode routes = objectMapper.readTree(response.body()).path("routes");
+            return routes.isArray() && !routes.isEmpty() ? routes.get(0) : null;
         } catch (Exception e) {
-            log.error("Failed to compute road polyline from Google Routes API: {}", e.getMessage(), e);
+            log.warn("Google Routes API call failed: {}", e.getMessage());
+            return null;
         }
-        return null;
+    }
+
+    /** Google durations look like "1234s". */
+    private static Integer parseSeconds(String duration) {
+        if (duration == null || !duration.endsWith("s")) return null;
+        try {
+            return (int) Math.round(Double.parseDouble(duration.substring(0, duration.length() - 1)));
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

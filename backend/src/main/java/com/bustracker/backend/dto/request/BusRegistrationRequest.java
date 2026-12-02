@@ -14,8 +14,7 @@ public class BusRegistrationRequest {
     private RouteLocationRequest originLocation;
     private RouteLocationRequest destinationLocation;
     private List<RouteLocationRequest> middleStops;
-    private String routePolyline;
-    private List<String> h3Cells;
+    // The road path and H3 cells are computed by the server from the stops; clients can't send them.
 
 
     @Data

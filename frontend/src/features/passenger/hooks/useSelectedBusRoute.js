@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { loadGoogleMaps } from "@/lib/loadGoogleMaps";
 import { decodePolyline } from "@/lib/routeDirections";
 
 /**
- * Draws the opened bus's route: the stored polyline when the bus has one (no Google call),
- * otherwise a Google Routes request through its stops. Runs in the bus's current direction,
+ * Draws the opened bus's route from its stored road path (computed by the server when the route was
+ * saved); straight lines between the stops for old data without one. Runs in the bus's current direction,
  * or its next trip's direction when it is not live.
  *
  * @param setSelectedRoute the page's route setter (the map shows that route)
@@ -101,50 +100,25 @@ export function useSelectedBusRoute(selectedBus, setSelectedRoute) {
               return;
             }
           } catch (polyErr) {
-            console.warn("Failed to decode stored routePolyline, falling back to Google Routes API:", polyErr);
+            console.warn("Failed to decode the stored road path, drawing straight lines instead:", polyErr);
           }
         }
 
-        // Fallback: Compute via Google Routes API if no pre-computed polyline exists
-        const googleMaps = await loadGoogleMaps();
+        // Every saved bus gets a road path from the server. Old rows without one: straight lines
+        // between the stops, so nothing is computed in the browser.
+        console.warn(`Bus ${selectedBus.id} has no stored road path; drawing straight lines between its stops`);
         if (!isMounted) return;
-
-        const { Route: GoogleRoute } = await googleMaps.importLibrary("routes");
-        const intermediates = routePoints.slice(1, -1).map((point) => ({
-          location: { lat: Number(point.latitude), lng: Number(point.longitude) },
-          via: true,
-        }));
-
-        const result = await GoogleRoute.computeRoutes({
-          origin: { lat: Number(rawOrigin.latitude), lng: Number(rawOrigin.longitude) },
-          destination: { lat: Number(rawDestination.latitude), lng: Number(rawDestination.longitude) },
-          intermediates,
-          travelMode: "DRIVING",
-          fields: ["path", "distanceMeters", "durationMillis"],
-          polylineQuality: "HIGH_QUALITY",
-          optimizeWaypointOrder: false,
-        });
-
-        if (!result.routes || result.routes.length === 0) {
-          throw new Error("Google returned no route.");
-        }
-
-        const route = result.routes[0];
-        const roadPath = (route.path || []).map((point) => ({
-          latitude: typeof point.lat === "function" ? point.lat() : point.lat,
-          longitude: typeof point.lng === "function" ? point.lng() : point.lng,
-        }));
-
-        if (!isMounted) return;
-
         setSelectedRoute({
           id: selectedBus.id,
           name: `${originLabel} → ${destLabel}`,
           color: "#FF9F1C",
-          path: roadPath,
+          path: routePoints.map((point) => ({
+            latitude: Number(point.latitude),
+            longitude: Number(point.longitude),
+          })),
           stopMarkers,
-          distanceMeters: route.distanceMeters ?? null,
-          durationMillis: route.durationMillis ?? null,
+          distanceMeters: null,
+          durationMillis: null,
         });
         setRouteLoading(false);
       } catch (error) {

@@ -2,7 +2,8 @@ package com.bustracker.backend.controller;
 
 import com.bustracker.backend.dto.response.DirectRouteOption;
 import com.bustracker.backend.dto.response.JourneyPlan;
-import com.bustracker.backend.service.transit.TransitGraphService;
+import com.bustracker.backend.service.transit.DirectRouteService;
+import com.bustracker.backend.service.transit.JourneyPlannerService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -13,10 +14,12 @@ import java.util.List;
 @CrossOrigin(origins = "*")
 public class JourneyController {
 
-    private final TransitGraphService transitGraphService;
+    private final DirectRouteService directRouteService;
+    private final JourneyPlannerService journeyPlannerService;
 
-    public JourneyController(TransitGraphService transitGraphService) {
-        this.transitGraphService = transitGraphService;
+    public JourneyController(DirectRouteService directRouteService, JourneyPlannerService journeyPlannerService) {
+        this.directRouteService = directRouteService;
+        this.journeyPlannerService = journeyPlannerService;
     }
 
     /**
@@ -30,7 +33,7 @@ public class JourneyController {
             @RequestParam double destLat,
             @RequestParam double destLng
     ) {
-        List<DirectRouteOption> matches = transitGraphService.findDirectRoutes(originLat, originLng, destLat, destLng);
+        List<DirectRouteOption> matches = directRouteService.findDirectRoutes(originLat, originLng, destLat, destLng);
         return ResponseEntity.ok(matches);
     }
 
@@ -46,7 +49,7 @@ public class JourneyController {
             @RequestParam double destLng,
             @RequestParam(required = false, defaultValue = "RECOMMENDED") String sortBy
     ) {
-        List<JourneyPlan> plans = transitGraphService.findJourneyPlans(originLat, originLng, destLat, destLng, sortBy);
+        List<JourneyPlan> plans = journeyPlannerService.findJourneyPlans(originLat, originLng, destLat, destLng, sortBy);
         return ResponseEntity.ok(plans);
     }
 }

@@ -374,6 +374,33 @@ export default function BusMap({
     if (selectedRoute) {
       const bounds = new googleMaps.LatLngBounds();
 
+      // Whole routes of the buses in a journey, dotted underneath (not part of the fitted bounds)
+      (selectedRoute.ghostPaths || []).forEach((ghost) => {
+        const coords = (ghost.path || [])
+          .map((p) => ({ lat: Number(p.latitude ?? p.lat), lng: Number(p.longitude ?? p.lng) }))
+          .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+        if (coords.length < 2) return;
+        // Dotted: the stroke itself is hidden and small dots repeat along it
+        const dot = {
+          path: googleMaps.SymbolPath.CIRCLE,
+          fillColor: ghost.color || C.accent,
+          fillOpacity: 0.55,
+          strokeOpacity: 0,
+          scale: 2.2,
+        };
+        segmentPolylinesRef.current.push(
+          new googleMaps.Polyline({
+            path: coords,
+            geodesic: true,
+            strokeOpacity: 0,
+            icons: [{ icon: dot, offset: "0", repeat: "11px" }],
+            clickable: false,
+            zIndex: 1,
+            map,
+          })
+        );
+      });
+
       // Check if multi-segment journey is provided
       if (selectedRoute.segments && selectedRoute.segments.length > 0) {
         selectedRoute.segments.forEach((seg) => {
@@ -414,6 +441,7 @@ export default function BusMap({
               strokeColor: seg.color || C.accent,
               strokeOpacity: 0.88,
               strokeWeight: 5,
+              zIndex: 2,
               map: map,
             });
           }

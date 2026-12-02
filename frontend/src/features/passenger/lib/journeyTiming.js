@@ -242,6 +242,100 @@ export function pickBestVariant(plan, busesById, nowMs, trafficFor = () => null)
   };
 }
 
+/** Less spare time than this at any bus counts as a risk of missing it. */
+export const TIGHT_CONNECTION_MIN = 3;
+
+const ORDINALS = ["first", "second", "third", "fourth"];
+
+/** "Your bus" for a one-bus trip, otherwise "Your first bus", "Your second bus", ... */
+export function busName(index, total, { capital = true } = {}) {
+  const name = total <= 1 ? "your bus" : `your ${ORDINALS[index] || `${index + 1}th`} bus`;
+  return capital ? name.charAt(0).toUpperCase() + name.slice(1) : name;
+}
+
+/**
+ * How safe a timed journey is, for colouring its card:
+ *  - "danger":  some bus can't be caught (passed, gets there first, not running, wrong direction)
+ *  - "warning": every bus can be caught, but with under TIGHT_CONNECTION_MIN minutes to spare somewhere
+ *  - "good":    every bus can be caught with time to spare
+ * Returns { level, title, message } or null when the plan has no timing. Buses are named by their place
+ * in the trip ("Your second bus"), never by route number.
+ */
+export function journeyRisk(plan) {
+  const timing = plan?.timing;
+  if (!timing) return null;
+  const legs = plan.legs || [];
+  const totalBuses = legs.filter((l) => l.legType !== "WALK").length;
+  let busIndex = -1;
+  let tightest = null;
+  const cantMake = (message) => ({ level: "danger", title: "Can't make this trip", message });
+
+  for (let i = 0; i < legs.length; i++) {
+    const leg = legs[i];
+    if (leg.legType === "WALK") continue;
+    busIndex += 1;
+    const t = timing.legs?.[i];
+    if (!t) continue;
+    const who = busName(busIndex, totalBuses);
+    const where = leg.fromName || "the stop";
+
+    switch (t.status) {
+      case "passed":
+        return cantMake(`${who} has already passed ${where}.`);
+      case "will-miss":
+        return cantMake(`${who} reaches ${where} about ${t.earlyByMin} min before you can get there.`);
+      case "unavailable":
+        return cantMake(`${who} isn't running or due to leave right now.`);
+      case "other-direction":
+        return cantMake(`${who} is running the other way right now.`);
+      default:
+        break;
+    }
+
+    if (t.waitMin != null && t.waitMin < TIGHT_CONNECTION_MIN && (!tightest || t.waitMin < tightest.waitMin)) {
+      tightest = { waitMin: t.waitMin, who, where, first: busIndex === 0 };
+    }
+  }
+
+  if (timing.blocked) return cantMake("One of the buses can't be caught right now.");
+
+  if (tightest) {
+    const spare = Math.max(0, Math.round(tightest.waitMin));
+    const spareText = spare <= 0 ? "no time to spare" : `only ${spare} min to spare`;
+    return {
+      level: "warning",
+      title: tightest.first ? "Hurry to the stop" : "Tight change",
+      message: `${spareText.charAt(0).toUpperCase()}${spareText.slice(1)} to catch ${tightest.who.charAt(0).toLowerCase()}${tightest.who.slice(1)} at ${tightest.where}.`,
+    };
+  }
+
+  const leave = timing.leaveInMin;
+  return {
+    level: "good",
+    title: leave == null ? "On track" : leave <= 0 ? "Leave now" : `Leave in ${formatWait(leave)}`,
+    message: totalBuses > 1 ? "Every bus can be caught with time to spare." : "You can catch the bus with time to spare.",
+  };
+}
+
+/** Same colours for a bus in Find a bus, judged from the passenger's stop (null when no stop is set). */
+export function busRisk(bus, hasStop) {
+  if (!hasStop || !bus?.progress) return null;
+  switch (bus.progress.status) {
+    case "approaching":
+    case "soon":
+      return { level: "good" };
+    case "arriving":
+      return { level: "warning", message: "At your stop now" };
+    case "off-route":
+      return { level: "warning", message: "Bus location unclear" };
+    case "not-on-route":
+    case "no-stop-here":
+      return { level: "danger" };
+    default:
+      return null;
+  }
+}
+
 const minute = (m) => Math.round(Number(m) || 0);
 
 /**

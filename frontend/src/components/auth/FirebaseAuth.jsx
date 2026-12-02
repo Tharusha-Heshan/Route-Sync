@@ -111,7 +111,7 @@ export default function FirebaseAuth() {
       </form>
 
       <p className="auth-switch">
-        {isLogin ? "New to BusTrack?" : "Already have an account?"}{" "}
+        {isLogin ? "New to RouteSync?" : "Already have an account?"}{" "}
         <button
           type="button"
           onClick={() => {

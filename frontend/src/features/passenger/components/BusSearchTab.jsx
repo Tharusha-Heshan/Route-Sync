@@ -1,6 +1,7 @@
 import React from "react";
-import { Circle, MapPin, X, ArrowRight, BusFront, ChevronRight } from "lucide-react";
+import { Circle, MapPin, X, ArrowRight, ArrowUpDown, BusFront, ChevronRight } from "lucide-react";
 import PassengerLocationField from "./PassengerLocationField";
+import { busRisk } from "@/features/passenger/lib/journeyTiming";
 
 function getTripEnds(bus) {
   const isLive = Boolean(bus.isLive);
@@ -174,6 +175,7 @@ export default function BusSearchTab({
   handleSelectBusOrigin,
   handleSelectBusDestination,
   handleClearBusSearch,
+  swapBusCities,
   busSearchLoading,
   busSearchError,
   displayBuses,
@@ -216,6 +218,16 @@ export default function BusSearchTab({
           setShowSuggestions={setShowBusOriginSuggestions}
           onPick={handleSelectBusOrigin}
         />
+        <button
+          type="button"
+          onClick={swapBusCities}
+          disabled={!busOriginQuery && !busDestinationQuery}
+          className="ui-icon-btn journey-swap"
+          aria-label="Swap from and to"
+          title="Swap from and to"
+        >
+          <ArrowUpDown size={16} />
+        </button>
         <CityField
           id="bus-to"
           label="To"
@@ -283,12 +295,14 @@ export default function BusSearchTab({
                 const isLive = Boolean(bus.isLive);
                 const isScheduled = !isLive && Boolean(bus.nextDepartureTime);
                 const { from, to, isReverse } = getTripEnds(bus);
+                const risk = busRisk(bus, Boolean(passengerLocation));
 
                 return (
                   <li key={bus.id}>
                     <button
                       type="button"
-                      className={`bus-row ${selectedBus?.id === bus.id ? "is-selected" : ""}`}
+                      className={`bus-row ${selectedBus?.id === bus.id ? "is-selected" : ""} ${risk ? `risk-${risk.level}` : ""}`}
+                      title={risk?.message}
                       onClick={() => handleSelectBus(bus)}
                     >
                       <span className={`ui-plate ${isLive ? "ui-plate--live" : ""}`}>

@@ -39,7 +39,7 @@ export function useJourneyPlanner({ activeTab, busesById, setSelectedRoute, setP
     }
 
     try {
-      const { route, directRoute } = buildJourneyMapRoute(plan);
+      const { route, directRoute } = buildJourneyMapRoute(plan, busesByIdRef.current);
       setSelectedDirectRoute(directRoute);
       setSelectedRoute(route);
     } catch (err) {

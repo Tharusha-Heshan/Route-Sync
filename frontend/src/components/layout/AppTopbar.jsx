@@ -87,16 +87,16 @@ export default function AppTopbar({ title, connection, children }) {
   const status = connection ? STATUS_COPY[connection] || STATUS_COPY.DISCONNECTED : null;
 
   useEffect(() => {
-    document.title = title ? `${title} · BusTrack` : "BusTrack";
+    document.title = title ? `${title} · RouteSync` : "RouteSync";
   }, [title]);
 
   return (
     <header className="ui-topbar">
-      <NavLink to="/" className="ui-brand" aria-label="BusTrack home">
+      <NavLink to="/" className="ui-brand" aria-label="RouteSync home">
         <span className="ui-brand-mark">
           <BusFront size={16} />
         </span>
-        <span className="ui-brand-word">BusTrack</span>
+        <span className="ui-brand-word">RouteSync</span>
       </NavLink>
 
       {/* NavLink sets aria-current="page" on the active link, which the CSS keys off. */}

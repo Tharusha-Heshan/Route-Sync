@@ -353,10 +353,10 @@
   background: var(--surface-sunken);
 }
 
+/* Selection is a dark ring, so the border stays free for the green / orange / red status */
 .plan-card.is-selected {
-  border-color: var(--accent);
   background: var(--surface);
-  box-shadow: 0 0 0 1px var(--accent);
+  box-shadow: 0 0 0 2px var(--ink), var(--shadow-md);
 }
 
 .plan-card-top {
@@ -753,6 +753,8 @@
     right: 0;
     bottom: 0;
     width: auto;
+    max-width: 100%;
+    min-width: 0;
     max-height: 64%;
     border-right: 0;
     border-top: 1px solid var(--hairline);
@@ -810,12 +812,64 @@
   }
 
   .passenger-panel-scroll {
-    padding: 16px 16px 24px;
+    padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+  }
+
+  /* Nothing inside the drawer may push it wider than the screen */
+  .passenger-panel-scroll > *,
+  .planner-view,
+  .planner-fields,
+  .planner-results,
+  .plan-card,
+  .plan-step-body,
+  .bus-row-body {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .passenger-panel .ui-tag {
+    height: auto;
+    min-height: 22px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+    white-space: normal;
+    line-height: 16px;
+  }
+
+  .passenger-panel .ui-segmented {
+    grid-auto-columns: minmax(0, 1fr);
+  }
+
+  .passenger-panel .ui-segmented button {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .journey-field-head,
+  .journey-field-actions {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .plan-step-sub,
+  .plan-status-text,
+  .plan-next {
+    overflow-wrap: anywhere;
   }
 
   .dev-dock,
   .dev-inspector {
     display: none;
+  }
+}
+
+/* Short phones and landscape: give the drawer more of the screen */
+@media (max-width: 768px) and (max-height: 640px) {
+  .passenger-panel {
+    max-height: 78%;
   }
 }
 
@@ -875,3 +929,102 @@
 .ui-notice > div > span {
   display: block;
 }
+
+.journey-swap:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* --------------------------------------------------------------------------
+   Can the passenger make it? Green good, orange risky, red not possible
+   -------------------------------------------------------------------------- */
+
+:root {
+  --risk-good: var(--positive);
+  --risk-good-wash: var(--positive-wash);
+  --risk-good-line: rgba(31, 138, 91, 0.38);
+  --risk-warning: #B85F00;
+  --risk-warning-wash: #FFF3E2;
+  --risk-warning-line: rgba(201, 106, 0, 0.45);
+  --risk-danger: var(--negative);
+  --risk-danger-wash: var(--negative-wash);
+  --risk-danger-line: rgba(200, 55, 45, 0.42);
+}
+
+/* Card outline takes the status colour */
+.plan-card.risk-good { border-color: var(--risk-good-line); }
+.plan-card.risk-warning { border-color: var(--risk-warning-line); }
+.plan-card.risk-danger { border-color: var(--risk-danger-line); }
+
+.plan-card.risk-danger .plan-plates,
+.plan-card.risk-danger .plan-duration,
+.plan-card.risk-danger .plan-times {
+  opacity: 0.6;
+}
+
+/* Status box inside the card: same shape as the app's notices, with a border and a solid icon badge */
+.plan-status {
+  --c: var(--risk-good);
+  --c-wash: var(--risk-good-wash);
+  --c-line: var(--risk-good-line);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+  background: var(--c-wash);
+  box-shadow: var(--shadow-sm);
+}
+
+.plan-status.is-warning {
+  --c: var(--risk-warning);
+  --c-wash: var(--risk-warning-wash);
+  --c-line: var(--risk-warning-line);
+}
+
+.plan-status.is-danger {
+  --c: var(--risk-danger);
+  --c-wash: var(--risk-danger-wash);
+  --c-line: var(--risk-danger-line);
+}
+
+.plan-status-icon {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--c);
+  color: var(--surface);
+}
+
+.plan-status-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-sm);
+  line-height: 18px;
+  color: var(--ink-2);
+}
+
+.plan-status-text strong {
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--c);
+}
+
+/* Find a bus rows: a coloured edge once the passenger's stop is set */
+.bus-row.risk-good,
+.bus-row.risk-warning,
+.bus-row.risk-danger {
+  box-shadow: inset 4px 0 0 var(--risk-edge);
+  padding-left: 12px;
+}
+
+.bus-row.risk-good { --risk-edge: var(--risk-good); }
+.bus-row.risk-warning { --risk-edge: var(--risk-warning); background: var(--risk-warning-wash); }
+.bus-row.risk-danger { --risk-edge: var(--risk-danger); background: var(--risk-danger-wash); }

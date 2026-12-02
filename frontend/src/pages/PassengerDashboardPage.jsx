@@ -288,6 +288,7 @@ export default function PassengerDashboardPage() {
                   handleSelectBusOrigin={busSearch.handleSelectBusOrigin}
                   handleSelectBusDestination={busSearch.handleSelectBusDestination}
                   handleClearBusSearch={handleClearBusSearch}
+                  swapBusCities={busSearch.swapBusCities}
                   busSearchLoading={busSearch.busSearchLoading}
                   busSearchError={busSearch.busSearchError}
                   passengerLocation={passengerLocation}

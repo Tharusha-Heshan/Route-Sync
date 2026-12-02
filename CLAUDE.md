@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-"Route Sync" bus tracking system. Bus owners register a bus + route and share live GPS; passengers search buses, track them live, and plan journeys (including transfers). Monorepo with two independent apps:
+"RouteSync" bus tracking system. Bus owners register a bus + route and share live GPS; passengers search buses, track them live, and plan journeys (including transfers). Monorepo with two independent apps:
 
 - `backend/` — Spring Boot 3.3 (Java 21, Maven wrapper), PostgreSQL, Firebase Admin, Uber H3 (Java)
 - `frontend/` — React 19 + Vite 7, react-router, Firebase client auth, Google Maps JS API, `h3-js`

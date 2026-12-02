@@ -219,6 +219,16 @@ export function useBusSearch({ buses, passengerLocation, resetSelection }) {
     setShowBusDestinationSuggestions(false);
   };
 
+  /** Swaps From and To: both the typed text and the chosen cities, so the search reruns the other way. */
+  const swapBusCities = () => {
+    setBusOriginQuery(busDestinationQuery);
+    setBusDestinationQuery(busOriginQuery);
+    setSelectedBusOrigin(selectedBusDestination);
+    setSelectedBusDestination(selectedBusOrigin);
+    setShowBusOriginSuggestions(false);
+    setShowBusDestinationSuggestions(false);
+  };
+
   /** Clears the search fields and results (the page clears its own selection). */
   const clearBusSearch = () => {
     setBusOriginQuery("");
@@ -249,6 +259,7 @@ export function useBusSearch({ buses, passengerLocation, resetSelection }) {
     handleSelectBusOrigin,
     handleSelectBusDestination,
     clearBusSearch,
+    swapBusCities,
     busSearchLoading,
     busSearchError,
     displayBuses,

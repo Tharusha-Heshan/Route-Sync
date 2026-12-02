@@ -1,5 +1,38 @@
 import { decodePolyline } from "@/lib/routeDirections";
 
+function parsePolyline(polyline) {
+  if (!polyline) return [];
+  const poly = String(polyline).trim();
+  try {
+    return poly.startsWith("[") && poly.endsWith("]") ? JSON.parse(poly) : decodePolyline(poly);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Faint outline of each bus's whole route in the chain, drawn under the ridden parts so the passenger
+ * sees where each bus comes from and goes. Uses the stored polylines from the live feed (no Google calls);
+ * when a bus is not in the feed, another live bus on the same route stands in.
+ */
+export function buildRouteSilhouettes(plan, busesById) {
+  if (!busesById) return [];
+  const seen = new Set();
+  const out = [];
+  for (const leg of plan?.legs || []) {
+    if (leg.legType === "WALK" || seen.has(leg.routeNumber)) continue;
+    let bus = busesById.get(leg.busId);
+    if (!bus?.routePolyline) {
+      bus = [...busesById.values()].find((b) => b.routeNumber === leg.routeNumber && b.routePolyline);
+    }
+    const path = parsePolyline(bus?.routePolyline);
+    if (path.length < 2) continue;
+    seen.add(leg.routeNumber);
+    out.push({ path, color: leg.color || "#FF9F1C", routeNumber: leg.routeNumber });
+  }
+  return out;
+}
+
 /**
  * Map drawing for a journey option: one coloured segment per bus leg, dashed walks between
  * buses, and markers where to board, change and get off.
@@ -7,7 +40,7 @@ import { decodePolyline } from "@/lib/routeDirections";
  * @returns { route, directRoute } - route for the map; directRoute (dev inspector data) only
  *          for a single-bus option, otherwise null
  */
-export function buildJourneyMapRoute(plan) {
+export function buildJourneyMapRoute(plan, busesById) {
     const segments = [];
     const stopMarkers = [];
     const allPointsForH3 = [];
@@ -135,6 +168,7 @@ export function buildJourneyMapRoute(plan) {
       color: plan.primaryColor || "#FF9F1C",
       path: allPointsForH3,
       segments,
+      ghostPaths: buildRouteSilhouettes(plan, busesById),
       stopMarkers,
       distanceMeters: null,
       durationMillis: null,

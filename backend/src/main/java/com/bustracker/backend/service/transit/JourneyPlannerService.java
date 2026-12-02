@@ -190,13 +190,58 @@ public class JourneyPlannerService {
             results.add(representative);
         }
 
-        // 5. Rank and Sort
+        // 5. Drop options whose extra buses only replace a walk ("stay on the bus and walk" is as good)
+        results = withoutNeedlessTransfers(results);
+
+        // 6. Rank and Sort
         sortJourneyPlans(results, sortBy);
 
         return results;
     }
 
     private static final int MAX_PLAN_VARIANTS = 15;
+
+    // An option that just stays on the bus and walks the rest beats one that adds buses for the last part, unless
+    // the extra buses save a real amount of walking or time (each change also costs waiting at the stop).
+    private static final int STAY_ON_EXTRA_WALK_M = 400;
+    private static final int STAY_ON_MINUTES_PER_TRANSFER = 10;
+
+    /**
+     * Removes an option when another option rides the same first bus(es) and simply stops there (its route
+     * sequence is a prefix of this one, e.g. "138" vs "138 -> 154"), walking at most STAY_ON_EXTRA_WALK_M more
+     * and taking at most STAY_ON_MINUTES_PER_TRANSFER longer per change it avoids. Since the kept option uses the
+     * same first buses, this never removes the only option a passenger can catch.
+     */
+    private static List<JourneyPlan> withoutNeedlessTransfers(List<JourneyPlan> plans) {
+        List<JourneyPlan> kept = new ArrayList<>();
+        for (JourneyPlan plan : plans) {
+            List<String> routes = transitRoutes(plan);
+            boolean needless = false;
+            for (JourneyPlan shorter : plans) {
+                if (shorter == plan) continue;
+                List<String> shorterRoutes = transitRoutes(shorter);
+                if (shorterRoutes.isEmpty() || shorterRoutes.size() >= routes.size()) continue;
+                if (!routes.subList(0, shorterRoutes.size()).equals(shorterRoutes)) continue;
+                int changesAvoided = routes.size() - shorterRoutes.size();
+                if (shorter.getTotalWalkMeters() <= plan.getTotalWalkMeters() + STAY_ON_EXTRA_WALK_M
+                        && shorter.getTotalDurationMinutes() <= plan.getTotalDurationMinutes() + STAY_ON_MINUTES_PER_TRANSFER * changesAvoided) {
+                    needless = true;
+                    break;
+                }
+            }
+            if (!needless) kept.add(plan);
+        }
+        return kept;
+    }
+
+    private static List<String> transitRoutes(JourneyPlan plan) {
+        List<String> routes = new ArrayList<>();
+        if (plan.getLegs() == null) return routes;
+        for (JourneyLeg leg : plan.getLegs()) {
+            if (!"WALK".equals(leg.getLegType())) routes.add(String.valueOf(leg.getRouteNumber()).toUpperCase());
+        }
+        return routes;
+    }
 
     /** Same preference the old de-duplication used: clearly less walking, else similar walking and shorter. */
     private static boolean isBetterPlan(JourneyPlan candidate, JourneyPlan existing) {
@@ -463,10 +508,11 @@ public class JourneyPlannerService {
         List<PolylineDecoder.LatLng> currentPoly = resolvePolylinePointsForNode(currentNode);
         if (currentPoly == null || currentPoly.isEmpty()) return;
 
-        // Step A: Check if currentNode can deliver to destination
-        List<Integer> destIndices = destMatchesByRoute.get(currentNode.getBusId());
-        if (destIndices != null && !destIndices.isEmpty()) {
-            String dir = currentNode.getTravelDirection();
+        // Step A: Check if currentNode can deliver to destination (H3 cells near it, or a stop within walking distance)
+        String dir = currentNode.getTravelDirection();
+        int walkableStop = walkableStopTowardsDestination(currentPoly, dir, currentBoardVertex, destLat, destLng);
+        List<Integer> destIndices = destMatchesByRoute.getOrDefault(currentNode.getBusId(), Collections.emptyList());
+        if (!destIndices.isEmpty() || walkableStop >= 0) {
             int bestAlightHexIdx = -1;
             int bestAlightVertex = -1;
             double minDropoffWalk = Double.MAX_VALUE;
@@ -481,13 +527,18 @@ public class JourneyPlannerService {
                         }
                         PolylineDecoder.LatLng aCoord = currentPoly.get(aVertex);
                         double w = haversineMeters(aCoord.latitude(), aCoord.longitude(), destLat, destLng);
-                        if (w < minDropoffWalk && w <= 800.0) {
+                        if (w < minDropoffWalk && w <= MAX_FINAL_WALK_M) {
                             minDropoffWalk = w;
                             bestAlightHexIdx = dHexIdx;
                             bestAlightVertex = aVertex;
                         }
                     }
                 }
+            }
+
+            if (bestAlightVertex < 0) {
+                // The destination cells don't touch this route, but it still passes within walking distance.
+                bestAlightVertex = walkableStop;
             }
 
             if (bestAlightVertex >= 0) {
@@ -513,11 +564,18 @@ public class JourneyPlannerService {
             for (RouteNode nextNode : nodes.values()) {
                 if (visited.contains(nextNode.getBusId())) continue;
                 if (nextNode.getRouteNumber().equalsIgnoreCase(currentNode.getRouteNumber())) continue;
+                if (routeAlreadyRidden(currentHops, nextNode)) continue; // e.g. 100 -> 176 -> 100
 
                 TransferCandidate transfer = findBestDownstreamTransfer(
                         currentNode, nextNode, currentBoardHexIdx, currentBoardVertex
                 );
                 if (transfer == null) continue;
+
+                // Staying on this bus already brings the passenger within walking distance of the destination by
+                // the time they would change: the next bus would only cover a walkable stretch, so skip it.
+                if (walkableStop >= 0 && reachesWalkingRangeBy(currentPoly, dir, currentBoardVertex, transfer.fromVertex, destLat, destLng)) {
+                    continue;
+                }
 
                 PolylineDecoder.LatLng curBoardCoord = currentPoly.get(currentBoardVertex);
                 double distCurToDest = haversineMeters(curBoardCoord.latitude(), curBoardCoord.longitude(), destLat, destLng);
@@ -563,6 +621,49 @@ public class JourneyPlannerService {
                 currentHops.remove(currentHops.size() - 1);
             }
         }
+    }
+
+    /** Longest walk from the last bus stop to the destination that a plan may end with. */
+    private static final double MAX_FINAL_WALK_M = 800.0;
+
+    /**
+     * Closest point after boardVertex (in travel direction, to the end of the route) where the bus can stop,
+     * if it is within MAX_FINAL_WALK_M of the destination; otherwise -1.
+     */
+    private int walkableStopTowardsDestination(List<PolylineDecoder.LatLng> poly, String dir, int boardVertex,
+                                               double destLat, double destLng) {
+        int step = "REVERSE".equalsIgnoreCase(dir) ? -1 : 1;
+        int best = -1;
+        double bestMeters = MAX_FINAL_WALK_M;
+        for (int v = boardVertex + step; v >= 0 && v < poly.size(); v += step) {
+            PolylineDecoder.LatLng pt = poly.get(v);
+            double d = haversineMeters(destLat, destLng, pt.latitude(), pt.longitude());
+            if (d <= bestMeters && !isRestrictedExpresswayVertex(poly, v, dir)) {
+                bestMeters = d;
+                best = v;
+            }
+        }
+        return best;
+    }
+
+    /** Whether the ride from boardVertex up to and including alightVertex passes a stop within walking distance of the destination. */
+    private boolean reachesWalkingRangeBy(List<PolylineDecoder.LatLng> poly, String dir, int boardVertex, int alightVertex,
+                                          double destLat, double destLng) {
+        if (alightVertex < 0 || alightVertex >= poly.size()) return false;
+        PolylineDecoder.LatLng alight = poly.get(alightVertex);
+        if (haversineMeters(destLat, destLng, alight.latitude(), alight.longitude()) <= MAX_FINAL_WALK_M
+                && !isRestrictedExpresswayVertex(poly, alightVertex, dir)) {
+            return true;
+        }
+        return ridePassesNear(poly, dir, boardVertex, alightVertex, destLat, destLng, MAX_FINAL_WALK_M);
+    }
+
+    /** A journey never rides the same route twice; coming back to it means the detour was pointless. */
+    private static boolean routeAlreadyRidden(List<TransitHopSpec> hops, RouteNode next) {
+        for (TransitHopSpec hop : hops) {
+            if (hop.fromNode.getRouteNumber().equalsIgnoreCase(next.getRouteNumber())) return true;
+        }
+        return false;
     }
 
     // A later bus that passes this close to where the passenger already was (downstream of where they board it)

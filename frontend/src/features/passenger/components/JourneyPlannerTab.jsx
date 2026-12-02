@@ -11,10 +11,31 @@ import {
   X,
   Route,
   Flag,
+  CircleCheck,
+  TriangleAlert,
+  CircleX,
 } from "lucide-react";
 import NominatimPlacePicker from "@/components/places/NominatimPlacePicker";
 import { SOON_MINUTES } from "@/features/passenger/lib/busProgress";
-import { BLOCKING_STATUSES, clockAt, formatClock, formatWait } from "@/features/passenger/lib/journeyTiming";
+import { BLOCKING_STATUSES, clockAt, formatClock, formatWait, journeyRisk } from "@/features/passenger/lib/journeyTiming";
+
+const RISK_ICONS = { good: CircleCheck, warning: TriangleAlert, danger: CircleX };
+
+/** Bordered status box: can the passenger catch every bus, and what to do. */
+function StatusBox({ risk }) {
+  if (!risk) return null;
+  return (
+    <div className={`plan-status is-${risk.level}`} role={risk.level === "good" ? undefined : "status"}>
+      <span className="plan-status-icon" aria-hidden="true">
+        {React.createElement(RISK_ICONS[risk.level], { size: 16 })}
+      </span>
+      <span className="plan-status-text">
+        <strong>{risk.title}</strong>
+        <span>{risk.message}</span>
+      </span>
+    </div>
+  );
+}
 
 const SORT_OPTIONS = [
   { value: "RECOMMENDED", label: "Recommended" },
@@ -35,53 +56,32 @@ function transferLabel(n) {
 
 const BLOCKING = BLOCKING_STATUSES;
 
-/** Headline status of the first bus, in the same style as the Find a bus list. */
+/** Live state of the first bus, like the Find a bus list. Problems and "leave in" show in the status box. */
 function FirstBusTag({ firstBus, departAt }) {
   if (!firstBus) return null;
-  const route = firstBus.routeNumber;
   switch (firstBus.status) {
     case "arriving":
-      return <span className="ui-tag ui-tag--accent"><span className="ui-dot ui-dot--live" />{route} arriving</span>;
+      return <span className="ui-tag ui-tag--accent"><span className="ui-dot ui-dot--live" />Bus arriving</span>;
     case "live":
       return (
         <span className={`ui-tag ${firstBus.busEtaMin <= SOON_MINUTES ? "ui-tag--accent" : ""}`}>
           <span className="ui-dot ui-dot--live" />
-          {route} in <span className="ui-num">{Math.round(firstBus.busEtaMin)} min</span>
+          Bus in <span className="ui-num">{Math.round(firstBus.busEtaMin)} min</span>
         </span>
       );
     case "scheduled":
       return (
         <span className="ui-tag">
-          {route} ~<span className="ui-num">{clockAt(departAt, firstBus.busEtaMin)}</span> (scheduled)
+          Bus ~<span className="ui-num">{clockAt(departAt, firstBus.busEtaMin)}</span> (scheduled)
         </span>
       );
-    case "passed":
-      return <span className="ui-tag ui-tag--negative">{route} already passed</span>;
-    case "will-miss":
-      return <span className="ui-tag ui-tag--negative">{route} gets there before you</span>;
-    case "other-direction":
-      return <span className="ui-tag ui-tag--negative">{route} is running the other way</span>;
-    case "unavailable":
-      return <span className="ui-tag ui-tag--negative">No {route} running now</span>;
     default:
       return null;
   }
 }
 
-function LeaveTag({ timing }) {
-  if (!timing || timing.blocked || timing.leaveInMin == null) return null;
-  return timing.leaveInMin <= 0 ? (
-    <span className="ui-tag ui-tag--accent">Leave now</span>
-  ) : (
-    <span className="ui-tag">
-      Leave in <span className="ui-num">{formatWait(timing.leaveInMin)}</span>
-    </span>
-  );
-}
-
 /** First line under a bus step: when the bus reaches the boarding point and the wait. */
-function BoardingLine({ leg, t, departAt }) {
-  const route = leg.routeNumber;
+function BoardingLine({ t, departAt }) {
   switch (t?.status) {
     case "arriving":
       return <span className="plan-step-sub plan-step-live">Bus is at the stop now</span>;
@@ -111,19 +111,19 @@ function BoardingLine({ leg, t, departAt }) {
         </span>
       );
     case "passed":
-      return <span className="plan-step-sub plan-step-warn">{route} has already passed this stop</span>;
+      return <span className="plan-step-sub plan-step-warn">This bus has already passed the stop</span>;
     case "will-miss":
       return (
         <span className="plan-step-sub plan-step-warn">
-          {route} reaches this stop ~<span className="ui-num">{t.earlyByMin} min</span> before you
+          The bus gets here ~<span className="ui-num">{t.earlyByMin} min</span> before you do
         </span>
       );
     case "other-direction":
-      return <span className="plan-step-sub plan-step-warn">{route} is running the other way right now</span>;
+      return <span className="plan-step-sub plan-step-warn">This bus is running the other way right now</span>;
     case "unavailable":
       return (
         <span className="plan-step-sub plan-step-warn">
-          No {route} is live or due to leave, so this leg can't be timed
+          No bus on this route is live or due to leave, so this leg can't be timed
         </span>
       );
     default:
@@ -146,8 +146,8 @@ function NextBusHint({ plan }) {
   if (t?.busEtaMin == null) return null;
   return (
     <p className="plan-next">
-      If you miss it: next <span className="ui-plate ui-plate--sm">{leg.routeNumber}</span> reaches{" "}
-      {leg.fromName} ~<span className="ui-num">{clockAt(next.timing.departAt, t.busEtaMin)}</span>, arrive ~
+      If you miss it, the next bus reaches {leg.fromName} ~
+      <span className="ui-num">{clockAt(next.timing.departAt, t.busEtaMin)}</span> and you arrive ~
       <span className="ui-num">{formatClock(next.timing.arriveAt)}</span>
     </p>
   );
@@ -314,6 +314,7 @@ export default function JourneyPlannerTab({
               const busLegs = (plan.legs || []).filter((l) => l.legType !== "WALK");
               const timing = plan.timing;
               const departAt = timing?.departAt;
+              const risk = journeyRisk(plan);
 
               return (
                 <li key={plan.id || index}>
@@ -327,7 +328,7 @@ export default function JourneyPlannerTab({
                         handleSelectJourneyPlan(plan);
                       }
                     }}
-                    className={`plan-card ${isSelected ? "is-selected" : ""}`}
+                    className={`plan-card ${isSelected ? "is-selected" : ""} ${risk ? `risk-${risk.level}` : ""}`}
                     aria-pressed={isSelected}
                   >
                     <div className="plan-card-top">
@@ -352,7 +353,7 @@ export default function JourneyPlannerTab({
                     {timing && (
                       <div className="plan-times">
                         {timing.blocked ? (
-                          <span className="ui-muted">Can't make this trip right now</span>
+                          <span className="ui-muted">No arrival time</span>
                         ) : (
                           <>
                             <span className="ui-num">{formatClock(timing.departAt)}</span>
@@ -365,6 +366,8 @@ export default function JourneyPlannerTab({
                         )}
                       </div>
                     )}
+
+                    <StatusBox risk={risk} />
 
                     <div className="plan-meta">
                       <span>{transferLabel(plan.transfers)}</span>
@@ -387,7 +390,6 @@ export default function JourneyPlannerTab({
                             </span>
                           )
                         )}
-                        <LeaveTag timing={timing} />
                       </div>
                     )}
 
@@ -420,7 +422,7 @@ export default function JourneyPlannerTab({
                                     Board at {leg.fromName}
                                     {leg.hasLiveBus && <span className="ui-dot ui-dot--live" title="Bus is live" />}
                                   </span>
-                                  <BoardingLine leg={leg} t={t} departAt={departAt} />
+                                  <BoardingLine t={t} departAt={departAt} />
                                   <span className="plan-step-sub">
                                     Ride{" "}
                                     <span className="ui-num">

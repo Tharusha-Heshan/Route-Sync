@@ -1,7 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
 
 /* ==========================================================================
-   BusTrack design system
+   RouteSync design system
    World: a roadside bus halt. Cream ticket paper, navy ink, orange route board.
    Orange is reserved for route lines, the current selection and live buses.
    ========================================================================== */
@@ -1435,4 +1435,24 @@ textarea.ui-input {
 .reg-add-row > :first-child {
   flex: 1;
   min-width: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Phones: no sideways scrolling
+   iOS Safari zooms the page in when an input with text under 16px gets focus,
+   which then makes the whole page scroll left and right. 16px stops that.
+   -------------------------------------------------------------------------- */
+
+html,
+body {
+  overflow-x: hidden;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  input,
+  select,
+  textarea,
+  .ui-input {
+    font-size: 16px;
+  }
 }

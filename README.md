@@ -1,4 +1,4 @@
-Route Sync - Bus Tracking System
+RouteSync - Bus Tracking System
 A streamlined platform connecting bus owners with passengers for real time travel convenience.
 
 Features

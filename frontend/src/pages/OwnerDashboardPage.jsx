@@ -1,11 +1,11 @@
 import React, { useState, useCallback, useRef } from "react";
-import OwnerDashboardPanel from "../components/owner/OwnerDashboardPanel";
-import BusMap from "../components/common/BusMap";
+import OwnerDashboardPanel from "@/features/owner/components/OwnerDashboardPanel";
+import BusMap from "@/components/map/BusMap";
 import { ChevronRight, Route as RouteIcon } from "lucide-react";
-import AppTopbar from "../components/common/AppTopbar";
-import { COLORS } from "../lib/theme";
-import { computeRoadRoute, decodePolyline } from "../lib/routeDirections";
-import { computeH3CellsForPath } from "../lib/h3Transit";
+import AppTopbar from "@/components/layout/AppTopbar";
+import { COLORS } from "@/lib/theme";
+import { computeRoadRoute, decodePolyline } from "@/lib/routeDirections";
+import { computeH3CellsForPath } from "@/lib/h3Transit";
 import "./OwnerDashboardPage.css";
 
 export default function OwnerDashboardPage() {

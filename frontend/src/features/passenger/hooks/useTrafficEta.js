@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { loadGoogleMaps } from "../lib/loadGoogleMaps";
+import { loadGoogleMaps } from "@/lib/loadGoogleMaps";
 
 const TRAFFIC_REFRESH_MS = 20000;
 

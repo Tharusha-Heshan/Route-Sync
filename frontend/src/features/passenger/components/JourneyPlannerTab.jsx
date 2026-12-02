@@ -12,9 +12,9 @@ import {
   Route,
   Flag,
 } from "lucide-react";
-import NominatimPlacePicker from "../common/NominatimPlacePicker";
-import { SOON_MINUTES } from "../../lib/busProgress";
-import { BLOCKING_STATUSES, clockAt, formatClock, formatWait } from "../../lib/journeyTiming";
+import NominatimPlacePicker from "@/components/places/NominatimPlacePicker";
+import { SOON_MINUTES } from "@/features/passenger/lib/busProgress";
+import { BLOCKING_STATUSES, clockAt, formatClock, formatWait } from "@/features/passenger/lib/journeyTiming";
 
 const SORT_OPTIONS = [
   { value: "RECOMMENDED", label: "Recommended" },

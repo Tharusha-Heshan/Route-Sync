@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MapPin, Plus, Minus, Maximize2 } from "lucide-react";
-import { loadGoogleMaps } from "../../lib/loadGoogleMaps";
+import { loadGoogleMaps } from "@/lib/loadGoogleMaps";
 import { latLngToCell } from "h3-js";
-import { getHexagonPolygonCoordinates } from "../../lib/h3Transit";
-import { COLORS as C, infoWindowHtml } from "../../lib/theme";
+import { getHexagonPolygonCoordinates } from "@/lib/h3Transit";
+import { COLORS as C, infoWindowHtml } from "@/lib/theme";
 import "./BusMap.css";
 
 const LIGHT_MAP_STYLE = [

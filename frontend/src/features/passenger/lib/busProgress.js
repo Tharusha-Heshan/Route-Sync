@@ -2,7 +2,7 @@
 // The route path is ordered in the direction of travel, so "distance left" is the
 // cumulative path distance at the stop minus the cumulative distance at the bus.
 
-import { decodePolyline } from "./routeDirections";
+import { decodePolyline } from "@/lib/routeDirections";
 
 export function haversineDistanceMeters(lat1, lng1, lat2, lng2) {
   const R = 6371000;

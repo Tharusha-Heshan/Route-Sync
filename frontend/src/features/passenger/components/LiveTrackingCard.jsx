@@ -1,7 +1,7 @@
 import React from "react";
 import { ArrowLeft, ArrowRight, Clock, TriangleAlert, Info } from "lucide-react";
 import PassengerLocationField from "./PassengerLocationField";
-import { formatMeters } from "../../lib/busProgress";
+import { formatMeters } from "@/features/passenger/lib/busProgress";
 
 export default function LiveTrackingCard({
   selectedBus,

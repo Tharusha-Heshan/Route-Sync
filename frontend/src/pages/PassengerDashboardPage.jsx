@@ -1,22 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { loadGoogleMaps } from "../lib/loadGoogleMaps";
-import { useTrafficEta } from "../hooks/useTrafficEta";
-import { computeJourneyTiming, getLegBoardProgress, pickBestVariant, rankJourneyPlans } from "../lib/journeyTiming";
-import { decodePolyline } from "../lib/routeDirections";
-import BusMap from "../components/common/BusMap";
-import { useWebSocket } from "../hooks/useWebSocket";
+import { loadGoogleMaps } from "@/lib/loadGoogleMaps";
+import { useTrafficEta } from "@/features/passenger/hooks/useTrafficEta";
+import { computeJourneyTiming, getLegBoardProgress, pickBestVariant, rankJourneyPlans } from "@/features/passenger/lib/journeyTiming";
+import { decodePolyline } from "@/lib/routeDirections";
+import BusMap from "@/components/map/BusMap";
+import { useWebSocket } from "@/hooks/useWebSocket";
 import { BusFront, Route, Wrench, ChevronLeft, ChevronRight } from "lucide-react";
-import useSheetDrag from "../hooks/useSheetDrag";
-import AppTopbar from "../components/common/AppTopbar";
-import { haversineDistanceMeters, getBusProgress, compareByProgress, withTrafficEta } from "../lib/busProgress";
+import useSheetDrag from "@/hooks/useSheetDrag";
+import AppTopbar from "@/components/layout/AppTopbar";
+import { haversineDistanceMeters, getBusProgress, compareByProgress, withTrafficEta } from "@/features/passenger/lib/busProgress";
 
-import BusSearchTab from "../components/user/BusSearchTab";
-import LiveTrackingCard from "../components/user/LiveTrackingCard";
-import JourneyPlannerTab from "../components/user/JourneyPlannerTab";
-import { computeH3CellsForPath, computeMultiLevelH3Layers } from "../lib/h3Transit";
-import "./UserDashboardPage.css";
+import BusSearchTab from "@/features/passenger/components/BusSearchTab";
+import LiveTrackingCard from "@/features/passenger/components/LiveTrackingCard";
+import JourneyPlannerTab from "@/features/passenger/components/JourneyPlannerTab";
+import { computeH3CellsForPath, computeMultiLevelH3Layers } from "@/lib/h3Transit";
+import "./PassengerDashboardPage.css";
 
-export default function UserDashboard() {
+export default function PassengerDashboardPage() {
 
   const [debugRouteConnection, setDebugRouteConnection] = useState(null);
   const { buses, status } = useWebSocket();

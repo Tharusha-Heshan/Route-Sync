@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useRef } from "react";
 import { LogOut, TriangleAlert } from "lucide-react";
-import { auth } from "../../lib/firebase";
+import { auth } from "@/lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import FirebaseAuth from "../common/FirebaseAuth";
+import FirebaseAuth from "@/components/auth/FirebaseAuth";
 import OwnerRegistrationForm from "./OwnerRegistrationForm";
 import OwnerLiveGpsHud from "./OwnerLiveGpsHud";
-import { computeRoadRoute } from "../../lib/routeDirections";
-import { computeH3CellsForPath } from "../../lib/h3Transit";
-import { reverseGeocode } from "../../lib/reverseGeocode";
+import { computeRoadRoute } from "@/lib/routeDirections";
+import { computeH3CellsForPath } from "@/lib/h3Transit";
+import { reverseGeocode } from "@/lib/reverseGeocode";
 import "./OwnerDashboardPanel.css";
 
 function isUsableStop(stop) {

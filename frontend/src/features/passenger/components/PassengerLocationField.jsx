@@ -1,6 +1,6 @@
 import React from "react";
 import { LocateFixed, MapPin, MapPinned, X } from "lucide-react";
-import NominatimPlacePicker from "../common/NominatimPlacePicker";
+import NominatimPlacePicker from "@/components/places/NominatimPlacePicker";
 
 /**
  * "Your stop": where the passenger will get on. Shared by the bus list and the bus detail.

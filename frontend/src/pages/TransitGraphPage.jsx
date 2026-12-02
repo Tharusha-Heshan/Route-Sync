@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
-import AppTopbar from "../components/common/AppTopbar";
-import { COLORS, FONT_STACK, MONO_STACK } from "../lib/theme";
+import AppTopbar from "@/components/layout/AppTopbar";
+import { COLORS, FONT_STACK, MONO_STACK } from "@/lib/theme";
 import { RefreshCw } from "lucide-react";
 import "./TransitGraphPage.css";
 

@@ -1,19 +1,16 @@
-// Code from: App.jsx
-// Where to update: Replace the entire contents of src/App.jsx
-
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import UserDashboard from './pages/UserDashboardPage';
-import OwnerDashboardPage from './pages/OwnerDashboardPage';
-import TransitGraphPage from './pages/TransitGraphPage';
-import MockBusStudioPage from './pages/MockBusStudioPage';
+import PassengerDashboardPage from '@/pages/PassengerDashboardPage';
+import OwnerDashboardPage from '@/pages/OwnerDashboardPage';
+import TransitGraphPage from '@/pages/TransitGraphPage';
+import MockBusStudioPage from '@/pages/MockBusStudioPage';
 
 export default function App() {
   return (
     <Router>
       <Routes>
         {/* Passenger view scales natively at the root path */}
-        <Route path="/" element={<UserDashboard />} />
+        <Route path="/" element={<PassengerDashboardPage />} />
         
         {/* Clean, completely independent dashboard page path for the bus operators */}
         <Route path="/owner" element={<OwnerDashboardPage />} />

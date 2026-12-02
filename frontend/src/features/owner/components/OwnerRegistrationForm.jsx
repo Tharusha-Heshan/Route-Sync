@@ -1,6 +1,6 @@
 import React from "react";
 import { GripVertical, X, Plus, TriangleAlert, Info, MapPin } from "lucide-react";
-import NominatimPlacePicker from "../common/NominatimPlacePicker";
+import NominatimPlacePicker from "@/components/places/NominatimPlacePicker";
 
 /** Toggles "click the map to place this point". */
 function PinButton({ target, activePinTarget, onRequestPin, label = "Pin on map", compact = false }) {

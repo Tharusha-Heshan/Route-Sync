@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { auth } from '../../lib/firebase';
+import { auth } from '@/lib/firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 import { Key, Mail, AlertCircle } from 'lucide-react';
 import './FirebaseAuth.css';

@@ -16,14 +16,14 @@ import {
   ArrowUpDown,
   TriangleAlert,
 } from "lucide-react";
-import AppTopbar from "../components/common/AppTopbar";
-import { COLORS } from "../lib/theme";
-import BusMap from "../components/common/BusMap";
-import NominatimPlacePicker from "../components/common/NominatimPlacePicker";
-import { computeRoadRoute, computeOsrmRoute, decodePolyline } from "../lib/routeDirections";
-import { haversineDistanceMeters } from "../lib/busProgress";
-import { computeH3CellsForPath, computeMultiLevelH3Layers } from "../lib/h3Transit";
-import { useWebSocket } from "../hooks/useWebSocket";
+import AppTopbar from "@/components/layout/AppTopbar";
+import { COLORS } from "@/lib/theme";
+import BusMap from "@/components/map/BusMap";
+import NominatimPlacePicker from "@/components/places/NominatimPlacePicker";
+import { computeRoadRoute, computeOsrmRoute, decodePolyline } from "@/lib/routeDirections";
+import { haversineDistanceMeters } from "@/features/passenger/lib/busProgress";
+import { computeH3CellsForPath, computeMultiLevelH3Layers } from "@/lib/h3Transit";
+import { useWebSocket } from "@/hooks/useWebSocket";
 import "./MockBusStudioPage.css";
 
 // Line colors for telling mock routes apart on the map. Toned to sit with the palette.

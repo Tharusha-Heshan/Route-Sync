@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { loadGoogleMaps } from "../../lib/loadGoogleMaps";
+import { loadGoogleMaps } from "@/lib/loadGoogleMaps";
 
 export default function GooglePlacePicker({
   value,

@@ -3,6 +3,7 @@ import AppTopbar from "@/components/layout/AppTopbar";
 import { COLORS, FONT_STACK, MONO_STACK } from "@/lib/theme";
 import { RefreshCw } from "lucide-react";
 import "./TransitGraphPage.css";
+import { getTransitGraph } from "@/api/graph";
 
 export default function TransitGraphPage() {
   const canvasRef = useRef(null);
@@ -16,7 +17,7 @@ export default function TransitGraphPage() {
   const fetchGraph = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await fetch("/api/graph");
+      const res = await getTransitGraph();
       if (res.ok) {
         const data = await res.json();
         setGraphData(data);

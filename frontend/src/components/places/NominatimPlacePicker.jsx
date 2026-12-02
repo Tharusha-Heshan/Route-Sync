@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MapPin } from "lucide-react";
+import { searchLocations as fetchLocationResults } from "@/api/locations";
 
 export default function NominatimPlacePicker({
   value,
@@ -44,9 +45,7 @@ export default function NominatimPlacePicker({
     try {
       setLoading(true);
 
-      const response = await fetch(
-        `/api/locations/search?query=${encodeURIComponent(trimmedQuery)}`
-      );
+      const response = await fetchLocationResults(trimmedQuery);
 
       if (!response.ok) {
         throw new Error(

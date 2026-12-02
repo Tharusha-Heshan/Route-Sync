@@ -1,9 +1,11 @@
 // Name for a point picked on the map: backend lookup first, public Nominatim as a fallback,
 // and plain coordinates when both fail, so a pin always produces a usable location.
 
+import { reverseLocation } from "@/api/locations";
+
 export async function reverseGeocode(lat, lng) {
   try {
-    const resp = await fetch(`/api/locations/reverse?lat=${lat}&lng=${lng}`);
+    const resp = await reverseLocation(lat, lng);
     if (resp.ok) {
       const data = await resp.json();
       if (data && data.placeName) {
@@ -31,7 +33,7 @@ export async function reverseGeocode(lat, lng) {
       return {
         placeId: `pin-${Date.now()}`,
         placeName: name || pinnedLabel(lat, lng),
-        cityName: data.address?.city || data.address?.town || data.address?.suburb || data.address?.village || "",
+        cityName: data.address?.city || data.address?.town || data.address?.suburb || data.address?.village || data.address?.neighbourhood || "",
         latitude: lat,
         longitude: lng,
       };

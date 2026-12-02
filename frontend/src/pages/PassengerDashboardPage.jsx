@@ -15,6 +15,9 @@ import LiveTrackingCard from "@/features/passenger/components/LiveTrackingCard";
 import JourneyPlannerTab from "@/features/passenger/components/JourneyPlannerTab";
 import { computeH3CellsForPath, computeMultiLevelH3Layers } from "@/lib/h3Transit";
 import "./PassengerDashboardPage.css";
+import { getDestinationCities, getOriginCities, searchBuses } from "@/api/buses";
+import { planJourney } from "@/api/journey";
+import { reverseGeocode } from "@/lib/reverseGeocode";
 
 export default function PassengerDashboardPage() {
 
@@ -94,8 +97,8 @@ export default function PassengerDashboardPage() {
     async function loadBusLocations() {
       try {
         const [originsResponse, destinationsResponse] = await Promise.all([
-          fetch("/api/buses/origins"),
-          fetch("/api/buses/destinations"),
+          getOriginCities(),
+          getDestinationCities(),
         ]);
 
         if (!isMounted) return;
@@ -237,11 +240,7 @@ export default function PassengerDashboardPage() {
         setSelectedBus(null);
         setSelectedRoute(null);
 
-        const response = await fetch(
-          `/api/buses/search?origin=${encodeURIComponent(
-            selectedBusOrigin
-          )}&destination=${encodeURIComponent(selectedBusDestination)}`
-        );
+        const response = await searchBuses(selectedBusOrigin, selectedBusDestination);
 
         if (!response.ok) {
           throw new Error(`Bus search failed with status ${response.status}`);
@@ -274,11 +273,7 @@ export default function PassengerDashboardPage() {
     // Periodically re-poll search results every 5s so schedule and status updates reflect live
     const pollInterval = setInterval(() => {
       if (isMounted && selectedBusOrigin && selectedBusDestination) {
-        fetch(
-          `/api/buses/search?origin=${encodeURIComponent(
-            selectedBusOrigin
-          )}&destination=${encodeURIComponent(selectedBusDestination)}`
-        )
+        searchBuses(selectedBusOrigin, selectedBusDestination)
           .then((res) => (res.ok ? res.json() : []))
           .then((data) => {
             if (isMounted && Array.isArray(data)) {
@@ -365,52 +360,6 @@ export default function PassengerDashboardPage() {
     setPassengerLocationError(null);
   };
 
-  // Reverse geocode helper for map pins & location lookups
-  const reverseGeocodePin = async (lat, lng) => {
-    try {
-      const resp = await fetch(`/api/locations/reverse?lat=${lat}&lng=${lng}`);
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data && data.placeName) {
-          return data;
-        }
-      }
-    } catch (err) {
-      console.warn("Backend reverse geocode failed, trying OSM fallback:", err);
-    }
-
-    try {
-      const resp = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=jsonv2&addressdetails=1`
-      );
-      if (resp.ok) {
-        const data = await resp.json();
-        let name = data.display_name || `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
-        if (name.includes(",")) {
-          const parts = name.split(",");
-          name = parts.slice(0, 2).map((p) => p.trim()).join(", ");
-        }
-        return {
-          placeId: `pin-${Date.now()}`,
-          placeName: name,
-          cityName: data.address?.city || data.address?.town || data.address?.suburb || "",
-          latitude: lat,
-          longitude: lng,
-        };
-      }
-    } catch (osmErr) {
-      console.warn("OSM reverse geocode failed:", osmErr);
-    }
-
-    return {
-      placeId: `pin-${Date.now()}`,
-      placeName: `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-      cityName: "",
-      latitude: lat,
-      longitude: lng,
-    };
-  };
-
   const handlePickupPinned = async ({ lat, lng }) => {
     // 1. Immediately drop the pin on map with 0ms latency
     setPickupLocation({
@@ -423,7 +372,7 @@ export default function PassengerDashboardPage() {
     setPinPickerMode(null);
 
     // 2. Fetch human-readable name in background
-    const loc = await reverseGeocodePin(lat, lng);
+    const loc = await reverseGeocode(lat, lng);
     setPickupLocation(loc);
   };
 
@@ -447,7 +396,7 @@ export default function PassengerDashboardPage() {
     setPinPickerMode(null);
     if (isNarrowScreen()) setIsRoutePanelOpen(true);
 
-    const loc = await reverseGeocodePin(lat, lng);
+    const loc = await reverseGeocode(lat, lng);
     setPassengerLocation(loc);
   };
 
@@ -463,7 +412,7 @@ export default function PassengerDashboardPage() {
     setPinPickerMode(null);
 
     // 2. Fetch human-readable name in background
-    const loc = await reverseGeocodePin(lat, lng);
+    const loc = await reverseGeocode(lat, lng);
     setDropoffLocation(loc);
   };
 
@@ -476,7 +425,7 @@ export default function PassengerDashboardPage() {
       async (position) => {
         const lat = position.coords.latitude;
         const lng = position.coords.longitude;
-        const loc = await reverseGeocodePin(lat, lng);
+        const loc = await reverseGeocode(lat, lng);
         setPickupLocation({
           ...loc,
           placeName: loc.placeName || "My Current Location",
@@ -869,8 +818,13 @@ export default function PassengerDashboardPage() {
         setJourneyLoading(true);
         setJourneyError(null);
 
-        const url = `/api/journey/plan?originLat=${pLat}&originLng=${pLng}&destLat=${dLat}&destLng=${dLng}&sortBy=${sortBy}`;
-        const response = await fetch(url);
+        const response = await planJourney({
+          originLat: pLat,
+          originLng: pLng,
+          destLat: dLat,
+          destLng: dLng,
+          sortBy,
+        });
         if (!isMounted) return;
 
         if (!response.ok) {

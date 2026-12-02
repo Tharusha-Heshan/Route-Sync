@@ -9,6 +9,16 @@ import { computeRoadRoute } from "@/lib/routeDirections";
 import { computeH3CellsForPath } from "@/lib/h3Transit";
 import { reverseGeocode } from "@/lib/reverseGeocode";
 import "./OwnerDashboardPanel.css";
+import {
+  deleteBus,
+  getMyBus,
+  postBusLocation,
+  registerBus,
+  setBusActive,
+  setBusDirection,
+  setNextTrip,
+  updateBusRoute,
+} from "@/api/buses";
 
 function isUsableStop(stop) {
   if (!stop) return false;
@@ -206,12 +216,7 @@ export default function OwnerDashboardPanel({
     setError(null);
 
     try {
-      const token = await currentUser.getIdToken();
-      const res = await fetch("/api/buses/my-bus", {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
+      const res = await getMyBus(currentUser);
 
       if (res.ok) {
         const data = await res.json();
@@ -266,20 +271,12 @@ export default function OwnerDashboardPanel({
   // Post Location to Backend
   const postLocation = async (busId, lat, lng, speed, heading, firebaseUser, accuracy) => {
     try {
-      const token = await firebaseUser.getIdToken();
-      const res = await fetch(`/api/buses/${busId}/location`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          latitude: lat,
-          longitude: lng,
-          speed: speed || 0,
-          heading: heading || 0,
-          accuracy: Number.isFinite(accuracy) ? accuracy : null,
-        }),
+      const res = await postBusLocation(firebaseUser, busId, {
+        latitude: lat,
+        longitude: lng,
+        speed: speed || 0,
+        heading: heading || 0,
+        accuracy: Number.isFinite(accuracy) ? accuracy : null,
       });
 
       let data = null;
@@ -392,15 +389,7 @@ export default function OwnerDashboardPanel({
     setAutoStopNotice(null);
 
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`/api/buses/${registeredBus.busId}/toggle-active`, {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ active: nextState }),
-      });
+      const res = await setBusActive(user, registeredBus.busId, nextState);
 
       if (res.ok) {
         const data = await res.json();
@@ -435,15 +424,7 @@ export default function OwnerDashboardPanel({
     setError(null);
 
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`/api/buses/${registeredBus.busId}/direction`, {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ direction: newDirection }),
-      });
+      const res = await setBusDirection(user, registeredBus.busId, newDirection);
 
       if (res.ok) {
         const data = await res.json();
@@ -468,18 +449,7 @@ export default function OwnerDashboardPanel({
     setError(null);
 
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`/api/buses/${registeredBus.busId}/next-trip`, {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          nextDepartureTime: departureTime,
-          nextTripDirection: nextDirection,
-        }),
-      });
+      const res = await setNextTrip(user, registeredBus.busId, departureTime, nextDirection);
 
       if (res.ok) {
         const data = await res.json();
@@ -520,7 +490,6 @@ export default function OwnerDashboardPanel({
         destinationLocation,
       ]);
 
-      const token = await user.getIdToken();
       const payload = {
         plateNumber: plateNumber.trim(),
         routeNumber: routeNumber.trim(),
@@ -534,14 +503,7 @@ export default function OwnerDashboardPanel({
         h3Cells: computedH3Cells,
       };
 
-      const res = await fetch("/api/buses/register", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
+      const res = await registerBus(user, payload);
 
       if (res.ok) {
         const data = await res.json();
@@ -605,24 +567,16 @@ export default function OwnerDashboardPanel({
         ]);
       }
 
-      const token = await user.getIdToken();
-      const res = await fetch(`/api/buses/${registeredBus.busId}/route`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          plateNumber: plateNumber.trim(),
-          routeNumber: routeNumber.trim(),
-          originCity: originCity.trim(),
-          destinationCity: destinationCity.trim(),
-          originLocation: toLocationPayload(originLocation, originCity),
-          destinationLocation: toLocationPayload(destinationLocation, destinationCity),
-          middleStops: middleStops.map((stop) => toLocationPayload(stop.location)).filter(Boolean),
-          routePolyline: geometry.routePolyline,
-          h3Cells: geometry.h3Cells,
-        }),
+      const res = await updateBusRoute(user, registeredBus.busId, {
+        plateNumber: plateNumber.trim(),
+        routeNumber: routeNumber.trim(),
+        originCity: originCity.trim(),
+        destinationCity: destinationCity.trim(),
+        originLocation: toLocationPayload(originLocation, originCity),
+        destinationLocation: toLocationPayload(destinationLocation, destinationCity),
+        middleStops: middleStops.map((stop) => toLocationPayload(stop.location)).filter(Boolean),
+        routePolyline: geometry.routePolyline,
+        h3Cells: geometry.h3Cells,
       });
 
       if (res.ok) {
@@ -711,14 +665,7 @@ export default function OwnerDashboardPanel({
     setIsDeleting(true);
 
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`/api/buses/${registeredBus.busId}`, {
-        method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-      });
+      const res = await deleteBus(user, registeredBus.busId);
 
       if (res.ok) {
         stopGps();
@@ -782,15 +729,7 @@ export default function OwnerDashboardPanel({
   const handleSignOut = async () => {
     try {
       if (registeredBus && isSharing && user) {
-        const token = await user.getIdToken();
-        await fetch(`/api/buses/${registeredBus.busId}/toggle-active`, {
-          method: "PUT",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ active: false }),
-        });
+        await setBusActive(user, registeredBus.busId, false);
       }
     } catch (toggleError) {
       console.error("Auto-stop sharing before signout failed:", toggleError);

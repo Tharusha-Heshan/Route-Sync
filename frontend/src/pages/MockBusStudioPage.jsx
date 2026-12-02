@@ -25,6 +25,16 @@ import { haversineDistanceMeters } from "@/features/passenger/lib/busProgress";
 import { computeH3CellsForPath, computeMultiLevelH3Layers } from "@/lib/h3Transit";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import "./MockBusStudioPage.css";
+import {
+  deleteMockBus,
+  listMockBuses,
+  previewMockRoute,
+  reseedMockBuses,
+  reverseMockBus,
+  saveMockBus,
+  toggleMockBus,
+} from "@/api/mockBuses";
+import { reverseGeocode } from "@/lib/reverseGeocode";
 
 // Line colors for telling mock routes apart on the map. Toned to sit with the palette.
 const COLOR_PRESETS = [
@@ -37,45 +47,6 @@ const COLOR_PRESETS = [
   "#2E9AA6",
   "#C8372D",
 ];
-
-async function reverseGeocodeCoords(lat, lng) {
-  try {
-    const resp = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=jsonv2&addressdetails=1`
-    );
-    if (resp.ok) {
-      const data = await resp.json();
-      let name = data.display_name || `Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
-      if (name.includes(",")) {
-        const parts = name.split(",");
-        name = parts.slice(0, 2).map((p) => p.trim()).join(", ");
-      }
-      const city =
-        data.address?.city ||
-        data.address?.town ||
-        data.address?.suburb ||
-        data.address?.neighbourhood ||
-        "";
-      return {
-        placeId: `pin-${Date.now()}`,
-        placeName: name,
-        cityName: city,
-        latitude: lat,
-        longitude: lng,
-      };
-    }
-  } catch (err) {
-    console.warn("Reverse geocode failed:", err);
-  }
-
-  return {
-    placeId: `pin-${Date.now()}`,
-    placeName: `Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-    cityName: "",
-    latitude: lat,
-    longitude: lng,
-  };
-}
 
 export default function MockBusStudioPage() {
   const navigate = useNavigate();
@@ -151,7 +122,7 @@ export default function MockBusStudioPage() {
   const loadMockBuses = useCallback(async () => {
     setMockBusesLoading(true);
     try {
-      const res = await fetch("/api/dev/mock-buses");
+      const res = await listMockBuses();
       if (res.ok) {
         const data = await res.json();
         setMockBuses(Array.isArray(data) ? data : []);
@@ -241,16 +212,12 @@ export default function MockBusStudioPage() {
 
         // Fallback 2: backend routing (Google server key -> OSRM -> straight line), same chain the seeder uses.
         try {
-          const resp = await fetch("/api/dev/mock-buses/route-preview", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              originLocation,
-              destinationLocation,
-              waypoints: waypoints
-                .filter((wp) => wp.location)
-                .map((wp, i) => ({ location: wp.location, orderIndex: i + 1 })),
-            }),
+          const resp = await previewMockRoute({
+            originLocation,
+            destinationLocation,
+            waypoints: waypoints
+              .filter((wp) => wp.location)
+              .map((wp, i) => ({ location: wp.location, orderIndex: i + 1 })),
           });
           if (!resp.ok) throw new Error(`Backend route preview returned ${resp.status}`);
           const { encodedPolyline } = await resp.json();
@@ -312,7 +279,7 @@ export default function MockBusStudioPage() {
     });
     setPinPickerMode(null);
 
-    const loc = await reverseGeocodeCoords(coords.lat, coords.lng);
+    const loc = await reverseGeocode(coords.lat, coords.lng);
     setOriginLocation(loc);
     if (loc.cityName) {
       setOriginCity(loc.cityName);
@@ -329,7 +296,7 @@ export default function MockBusStudioPage() {
     });
     setPinPickerMode(null);
 
-    const loc = await reverseGeocodeCoords(coords.lat, coords.lng);
+    const loc = await reverseGeocode(coords.lat, coords.lng);
     setDestinationLocation(loc);
     if (loc.cityName) {
       setDestinationCity(loc.cityName);
@@ -352,7 +319,7 @@ export default function MockBusStudioPage() {
     setWaypoints((prev) => [...prev, tempWp]);
     setPinPickerMode(null);
 
-    const loc = await reverseGeocodeCoords(coords.lat, coords.lng);
+    const loc = await reverseGeocode(coords.lat, coords.lng);
     setWaypoints((prev) =>
       prev.map((item, idx) => (idx === prev.length - 1 ? { ...item, location: loc } : item))
     );
@@ -459,9 +426,7 @@ export default function MockBusStudioPage() {
   const handleToggleBusStatus = async (busId) => {
     setActionLoadingId(busId);
     try {
-      const res = await fetch(`/api/dev/mock-buses/${busId}/toggle-status`, {
-        method: "PATCH",
-      });
+      const res = await toggleMockBus(busId);
       if (res.ok) {
         const updated = await res.json();
         setMockBuses((prev) => prev.map((b) => (b.id === busId ? updated : b)));
@@ -486,9 +451,7 @@ export default function MockBusStudioPage() {
   const handleReverseBusRoute = async (busId) => {
     setActionLoadingId(busId);
     try {
-      const res = await fetch(`/api/dev/mock-buses/${busId}/reverse`, {
-        method: "POST",
-      });
+      const res = await reverseMockBus(busId);
       if (res.ok) {
         const updated = await res.json();
         setMockBuses((prev) => prev.map((b) => (b.id === busId ? updated : b)));
@@ -544,14 +507,7 @@ export default function MockBusStudioPage() {
         travelDirection: editTravelDirection || "FORWARD",
       };
 
-      const url = editingBusId ? `/api/dev/mock-buses/${editingBusId}` : "/api/dev/mock-buses";
-      const method = editingBusId ? "PUT" : "POST";
-
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const res = await saveMockBus(editingBusId, payload);
 
       if (res.ok) {
         const saved = await res.json();
@@ -585,9 +541,7 @@ export default function MockBusStudioPage() {
   // Delete Mock Bus
   const handleDeleteMockBus = async (busId) => {
     try {
-      const res = await fetch(`/api/dev/mock-buses/${busId}`, {
-        method: "DELETE",
-      });
+      const res = await deleteMockBus(busId);
       if (res.ok) {
         if (previewBus?.id === busId) {
           setPreviewBus(null);
@@ -603,7 +557,7 @@ export default function MockBusStudioPage() {
   // Reseed defaults
   const handleReseedDefaults = async () => {
     try {
-      const res = await fetch("/api/dev/mock-buses/reseed", { method: "POST" });
+      const res = await reseedMockBuses();
       if (res.ok) {
         loadMockBuses();
         setPreviewBus(null);

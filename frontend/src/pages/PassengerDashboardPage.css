@@ -152,6 +152,10 @@
   background: var(--accent-wash);
 }
 
+.bus-row:focus-visible {
+  outline-offset: 0;
+}
+
 .bus-row-body {
   flex: 1;
   min-width: 0;
@@ -322,10 +326,18 @@
 
 .journey-swap {
   align-self: center;
-  margin: -4px 0;
+  margin: -10px 0;
+  border-radius: 50%;
   border: 1px solid var(--hairline-strong);
   background: var(--surface);
   color: var(--ink-2);
+  box-shadow: var(--shadow-sm);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    transform var(--dur-menu) var(--ease);
+}
+
+.journey-swap:hover:not(:disabled) {
+  transform: rotate(180deg);
 }
 
 /* Plan cards */
@@ -339,18 +351,24 @@
 .plan-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px;
+  gap: 10px;
+  padding: 16px;
   border-radius: var(--r-lg);
   border: 1px solid var(--hairline);
   background: var(--surface);
   cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 
 .plan-card:hover {
   border-color: var(--hairline-strong);
-  background: var(--surface-sunken);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.plan-card:focus-visible {
+  outline-offset: 3px;
 }
 
 /* Selection is a dark ring, so the border stays free for the green / orange / red status */
@@ -593,147 +611,6 @@
 }
 
 /* --------------------------------------------------------------------------
-   Developer tools (on the map)
-   -------------------------------------------------------------------------- */
-
-.dev-dock {
-  position: absolute;
-  right: 16px;
-  bottom: 24px;
-  z-index: 15;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.dev-dock-btn {
-  box-shadow: var(--shadow-sm);
-}
-
-.dev-dock-btn.is-open {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--paper);
-}
-
-.dev-menu {
-  width: 280px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px;
-  animation: ui-menu-in var(--dur-menu) var(--ease);
-}
-
-.dev-menu > .ui-eyebrow {
-  padding: 0 8px 4px;
-}
-
-.dev-menu-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px;
-  border-radius: var(--r-md);
-  text-align: left;
-  font-size: var(--text-md);
-  color: var(--ink);
-  transition: background-color var(--dur-fast) var(--ease);
-}
-
-.dev-menu-row:hover {
-  background: var(--surface-sunken);
-}
-
-.dev-menu-row > span:first-child {
-  display: flex;
-  flex-direction: column;
-}
-
-.dev-legend {
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 4px;
-  padding: 12px 8px 4px;
-  border-top: 1px solid var(--hairline);
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-}
-
-.dev-legend li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.dev-legend li .ui-mono {
-  margin-left: auto;
-  font-size: var(--text-xs);
-}
-
-.dev-swatch {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-}
-
-.dev-swatch.dist0 {
-  background: var(--accent);
-}
-
-.dev-swatch.dist1 {
-  background: #FFBF66;
-}
-
-.dev-swatch.dist2 {
-  background: var(--accent-soft);
-}
-
-.dev-inspector {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  z-index: 15;
-  width: 320px;
-  max-height: calc(100% - 96px);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-}
-
-.dev-inspector-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.dev-inspector-route {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-}
-
-.dev-inspector-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-top: 12px;
-  border-top: 1px solid var(--hairline);
-}
-
-.dev-inspector .ui-kv-row .ui-mono {
-  font-size: var(--text-xs);
-}
-
-/* --------------------------------------------------------------------------
    Small screens: the planner becomes a bottom sheet
    -------------------------------------------------------------------------- */
 
@@ -858,11 +735,6 @@
   .plan-status-text,
   .plan-next {
     overflow-wrap: anywhere;
-  }
-
-  .dev-dock,
-  .dev-inspector {
-    display: none;
   }
 }
 
@@ -1028,3 +900,20 @@
 .bus-row.risk-good { --risk-edge: var(--risk-good); }
 .bus-row.risk-warning { --risk-edge: var(--risk-warning); background: var(--risk-warning-wash); }
 .bus-row.risk-danger { --risk-edge: var(--risk-danger); background: var(--risk-danger-wash); }
+
+/* Demo bus notice at the top of the panel */
+.demo-notice {
+  margin-bottom: 20px;
+  padding: 10px 8px 10px 12px;
+  align-items: flex-start;
+  line-height: 18px;
+}
+
+.demo-notice > div {
+  flex: 1;
+}
+
+.demo-notice-close {
+  flex-shrink: 0;
+  margin: -4px -4px 0 0;
+}

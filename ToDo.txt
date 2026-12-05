@@ -1,27 +1,32 @@
-Should I move my frontend calculations to backend?*
-Plan a journey algorithm
-Owner can add next shift starting time if not sharing location (date and time)*
-Be able to Mark board location on map
-When the tracker leave the dedicated route, auto turn off*
-edit routes from owner*
-When switch related to a bus happens, remove the route*
-
-Simulate mock buses on server for testing. (Start with routes for journey planner)
-Calculation of distance and time incorrect (Sometimes)*
-
-
-
-Debug shortest path (Fix length)
-Get the closest route along paths
-Find a bus -> If my location/selected location doesn't go through or near the route of the bus show a message
-
 Challenges: Minimizing Google request quota
 Load Balancer
-
 Finding buses sped up with H3 spatial indexing system? How much
 
-Fix better transits (Sometimes first path passes second path and then initiates the transit)
-
 ==============
-Cant exit from Kaduwela exit while on a expressway bus going from Moratuwa to Kadawatha
-For find a bus, add select location pin
+//Stay in the bus as long as possible if overlapping routes are there. For an example if a road has A,B,C,D points, and a bus goes from A to C and another goes from B to D, I suggest when giving out the recommendations, the highest one could be the option where staying in bus from A to C and then get on to the other bus from C to D. However the best option mys still depend on the timeline.
+Remove mock buses
+Remove draw road path button and alwasy update when a path changes in owner setup
+
+When a bus speed is 0, does that count as  a bus that we dont take
+for consideration of finding a planning leg. IS there somekind
+of logic like that? Why I get 
+48
+
+No arrival time
+
+Can't make this trip
+Your bus isn't running or due to leave right
+now.
+
+225 min
+
+x
+
+Direct . 243 m walk . 73.6 km by bus
+
+Direct bus from Route 48 Boarding Stop to Route 48
+Drop-off Stop
+
+Show steps.
+And also when a bus is stopped,
+it doesnt show the speed and arrival time?

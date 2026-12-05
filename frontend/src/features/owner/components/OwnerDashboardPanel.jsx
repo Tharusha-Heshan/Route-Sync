@@ -110,7 +110,6 @@ export default function OwnerDashboardPanel({
 
   const savedRouteKey = stopsKey(savedStops(registeredBus));
   const savedPolyline = registeredBus?.routePolyline || null;
-  const savedH3Cells = registeredBus?.h3Cells || null;
 
   useEffect(() => {
     if (!onPathChange) return;
@@ -153,14 +152,11 @@ export default function OwnerDashboardPanel({
       // While the stops are being edited the stored road path no longer matches, so the preview redraws it.
       routePolyline:
         savedPolyline && stopsKey(baseStops) === savedRouteKey ? savedPolyline : null,
-      // Coverage cells come from the server with the stored road path
-      h3Cells: savedPolyline && stopsKey(baseStops) === savedRouteKey ? savedH3Cells : null,
     });
   }, [
     registeredBus?.busId,
     registeredBus?.travelDirection,
     savedPolyline,
-    savedH3Cells,
     savedRouteKey,
     isEditingRoute,
     originCity,

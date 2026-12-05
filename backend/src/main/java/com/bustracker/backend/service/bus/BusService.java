@@ -66,17 +66,33 @@ public class BusService {
         return busRepository.findByActiveTrue();
     }
 
-    public List<String> findOriginCities() {
-        return busRepository.findDistinctActiveOriginCities();
+    /**
+     * Where each searchable bus starts and ends its trip, as [start city, end city], one entry per distinct
+     * pair. Find a bus looks for a specific bus, so only a bus's own start and end can be picked.
+     */
+    public List<List<String>> findTripEnds() {
+        java.util.LinkedHashSet<List<String>> pairs = new java.util.LinkedHashSet<>();
+        for (Bus bus : busRepository.findAll()) {
+            List<String> ends = tripEnds(bus);
+            if (ends != null) pairs.add(ends);
+        }
+        return new ArrayList<>(pairs);
     }
 
-    public List<String> findDestinationCities() {
-        return busRepository.findDistinctActiveDestinationCities();
-    }
-
-    /** Active buses running origin -> destination in their current direction. */
+    /**
+     * Buses whose trip starts at origin and ends at destination: live buses in their current direction, and
+     * buses that are not live but have a next departure, in the direction of that trip.
+     */
     public List<Bus> searchBuses(String origin, String destination) {
-        List<Bus> buses = busRepository.findActiveBusesByDirectionalRoute(origin.trim(), destination.trim());
+        String from = origin.trim();
+        String to = destination.trim();
+        List<Bus> buses = new ArrayList<>();
+        for (Bus bus : busRepository.findAll()) {
+            List<String> ends = tripEnds(bus);
+            if (ends != null && ends.get(0).equalsIgnoreCase(from) && ends.get(1).equalsIgnoreCase(to)) {
+                buses.add(bus);
+            }
+        }
 
         // Tell the app where each bus cannot stop (expressway sections) along its stored route.
         for (Bus bus : buses) {
@@ -84,6 +100,50 @@ public class BusService {
             bus.setNoStopPathPoints(transitGraphService.getRoutePointCount(bus.getId()));
         }
         return buses;
+    }
+
+    /**
+     * Stop cities of a searchable bus in the order it visits them, or an empty list when the bus is neither live
+     * nor scheduled. Live buses use their current direction; scheduled ones the direction of their next trip.
+     */
+    private static List<String> citiesInTravelOrder(Bus bus) {
+        String direction;
+        if (bus.isActive()) {
+            direction = bus.getTravelDirection();
+        } else if (!isBlank(bus.getNextDepartureTime())) {
+            direction = bus.getNextTripDirection();
+        } else {
+            return List.of();
+        }
+
+        List<RouteLocation> stops = new ArrayList<>();
+        stops.add(bus.getOriginLocation());
+        if (bus.getWaypoints() != null) {
+            bus.getWaypoints().stream()
+                    .sorted(java.util.Comparator.comparingInt(RouteWaypoint::getOrderIndex))
+                    .forEach(w -> stops.add(w.getLocation()));
+        }
+        stops.add(bus.getDestinationLocation());
+        if ("REVERSE".equalsIgnoreCase(direction)) java.util.Collections.reverse(stops);
+
+        List<String> cities = new ArrayList<>();
+        for (RouteLocation stop : stops) {
+            String city = stop != null && stop.getCityName() != null ? stop.getCityName().trim() : "";
+            if (city.isEmpty()) continue;
+            // Several stops in one city count once
+            if (!cities.isEmpty() && cities.get(cities.size() - 1).equalsIgnoreCase(city)) continue;
+            cities.add(city);
+        }
+        return cities;
+    }
+
+    /** [start city, end city] of a searchable bus's trip, or null when it has none (or both ends are one city). */
+    private static List<String> tripEnds(Bus bus) {
+        List<String> cities = citiesInTravelOrder(bus);
+        if (cities.size() < 2) return null;
+        String start = cities.get(0);
+        String end = cities.get(cities.size() - 1);
+        return start.equalsIgnoreCase(end) ? null : List.of(start, end);
     }
 
     // -------------------------------------------------
@@ -160,7 +220,6 @@ public class BusService {
         response.put("destinationLocation", destinationLocation);
         response.put("waypoints", waypoints);
         response.put("routePolyline", bus.getRoutePolyline());
-        response.put("h3Cells", parseH3(bus.getH3Cells()));
         response.put("active", true);
         return response;
     }
@@ -402,7 +461,6 @@ public class BusService {
         response.put("nextDepartureTime", bus.getNextDepartureTime());
         response.put("nextTripDirection", bus.getNextTripDirection());
         response.put("routePolyline", bus.getRoutePolyline());
-        response.put("h3Cells", parseH3(bus.getH3Cells()));
         return response;
     }
 
@@ -428,7 +486,6 @@ public class BusService {
         response.put("encodedPolyline", route.encodedPolyline());
         response.put("distanceMeters", route.distanceMeters());
         response.put("durationSeconds", route.durationSeconds());
-        response.put("h3Cells", transitGraphService.computeH3Cells(route.encodedPolyline()));
         return response;
     }
 
@@ -470,15 +527,6 @@ public class BusService {
             sb.append(String.format(java.util.Locale.ROOT, "%.6f,%.6f|", s.getLatitude(), s.getLongitude()));
         }
         return sb.toString();
-    }
-
-    private List<String> parseH3(String json) {
-        if (isBlank(json)) return List.of();
-        try {
-            return objectMapper.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {});
-        } catch (Exception e) {
-            return List.of();
-        }
     }
 
     private String toH3Json(List<String> cells) {

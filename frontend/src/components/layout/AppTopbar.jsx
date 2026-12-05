@@ -1,15 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
-import { BusFront, Map as MapIcon, LayoutDashboard, Wrench, ChevronDown, Check } from "lucide-react";
+import React, { useEffect } from "react";
+import { NavLink } from "react-router-dom";
+import { BusFront, Map as MapIcon, LayoutDashboard } from "lucide-react";
 
 const PRIMARY_LINKS = [
   { to: "/", label: "Track buses", short: "Track", icon: MapIcon, end: true },
   { to: "/owner", label: "Owner console", short: "Owner", icon: LayoutDashboard },
-];
-
-const DEV_LINKS = [
-  { to: "/mock-buses", label: "Mock buses", hint: "Simulated buses for testing" },
-  { to: "/graph", label: "Route graph", hint: "Transfer graph between routes" },
 ];
 
 const STATUS_COPY = {
@@ -17,67 +12,6 @@ const STATUS_COPY = {
   CONNECTING: { label: "Connecting", dot: "ui-dot--wait", tone: "is-wait" },
   DISCONNECTED: { label: "Offline", dot: "ui-dot--off", tone: "is-off" },
 };
-
-/** Dropdown with the developer pages; its trigger names the dev page you are on. */
-function DevMenu() {
-  const { pathname } = useLocation();
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef(null);
-  const current = DEV_LINKS.find((l) => pathname.startsWith(l.to));
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onPointer = (e) => {
-      if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
-    };
-    const onKey = (e) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  return (
-    <div className="topbar-dev" ref={rootRef}>
-      <button
-        type="button"
-        className={`topbar-dev-trigger ${current ? "is-current" : ""}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        title="Developer tools"
-      >
-        <Wrench size={15} />
-        <span className="topbar-dev-label">{current ? current.label : "Dev tools"}</span>
-        <ChevronDown size={14} className="topbar-dev-chevron" />
-      </button>
-
-      {open && (
-        <div className="topbar-dev-menu" role="menu">
-          {DEV_LINKS.map((l) => (
-            <NavLink
-              key={l.to}
-              to={l.to}
-              role="menuitem"
-              className="topbar-dev-item"
-              onClick={() => setOpen(false)}
-            >
-              <span className="topbar-dev-item-text">
-                <span>{l.label}</span>
-                <span className="ui-muted">{l.hint}</span>
-              </span>
-              {current?.to === l.to && <Check size={16} />}
-            </NavLink>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 /**
  * Shared top bar. `title` names the page (used for the browser tab), `children` are page actions
@@ -109,8 +43,6 @@ export default function AppTopbar({ title, connection, children }) {
           </NavLink>
         ))}
       </nav>
-
-      <DevMenu />
 
       <div className="ui-topbar-spacer" />
 

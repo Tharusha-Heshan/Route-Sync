@@ -43,7 +43,7 @@ export function buildRouteSilhouettes(plan, busesById) {
 export function buildJourneyMapRoute(plan, busesById) {
     const segments = [];
     const stopMarkers = [];
-    const allPointsForH3 = [];
+    const allPoints = [];
 
     (plan.legs || []).forEach((leg, idx) => {
       if (leg.legType === "TRANSIT") {
@@ -64,7 +64,7 @@ export function buildJourneyMapRoute(plan, busesById) {
             color: leg.color || "#FF9F1C",
             routeNumber: leg.routeNumber,
           });
-          allPointsForH3.push(...path);
+          allPoints.push(...path);
         }
 
         // Boarding stop marker for this transit leg
@@ -117,7 +117,7 @@ export function buildJourneyMapRoute(plan, busesById) {
             isTransferWalk: true,
             color: "#f59e0b",
           });
-          allPointsForH3.push(...transferPath);
+          allPoints.push(...transferPath);
 
           stopMarkers.push({
             lat: wFromLat,
@@ -166,7 +166,7 @@ export function buildJourneyMapRoute(plan, busesById) {
       id: plan.id,
       name: plan.title,
       color: plan.primaryColor || "#FF9F1C",
-      path: allPointsForH3,
+      path: allPoints,
       segments,
       ghostPaths: buildRouteSilhouettes(plan, busesById),
       stopMarkers,

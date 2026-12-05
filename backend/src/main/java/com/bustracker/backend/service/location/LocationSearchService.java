@@ -1,7 +1,9 @@
 package com.bustracker.backend.service.location;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.net.URI;
@@ -15,10 +17,20 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
+/**
+ * Place search and names for map pins, from OpenStreetMap Nominatim. Search answers are cached in Redis and shared
+ * by every backend instance, as Nominatim's usage policy asks (max 1 request/second, cache results), so a common
+ * search costs one Nominatim call however many people type it. Pin names are not cached: pins are precise and
+ * rarely repeat.
+ */
 @Service
 public class LocationSearchService {
+
+    private static final Duration SEARCH_TTL = Duration.ofDays(1);
+    private static final int MAX_QUERY_LENGTH = 100;
 
     private static final String NOMINATIM_URL =
             "https://nominatim.openstreetmap.org/search";
@@ -27,13 +39,15 @@ public class LocationSearchService {
             "https://nominatim.openstreetmap.org/reverse";
 
     private static final String USER_AGENT =
-            "OmniBusTracker/1.0 (bus tracking application)";
+            "RouteSync/1.0 (bus tracking application)";
 
     private final ObjectMapper objectMapper;
+    private final StringRedisTemplate redis;
     private final HttpClient httpClient;
 
-    public LocationSearchService(ObjectMapper objectMapper) {
+    public LocationSearchService(ObjectMapper objectMapper, StringRedisTemplate redis) {
         this.objectMapper = objectMapper;
+        this.redis = redis;
 
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
@@ -41,14 +55,26 @@ public class LocationSearchService {
     }
 
     public List<Map<String, Object>> searchLocations(String query) {
-
-        if (query == null || query.trim().length() < 2) {
+        String q = query == null ? "" : query.trim().replaceAll("\s+", " ");
+        if (q.length() < 2) {
             return Collections.emptyList();
         }
+        if (q.length() > MAX_QUERY_LENGTH) q = q.substring(0, MAX_QUERY_LENGTH);
 
+        // v2: short placeName + secondaryText (older entries held the whole address as the name)
+        String key = "places:search:v2:" + q.toLowerCase(Locale.ROOT);
+        List<Map<String, Object>> cached = readCache(key, new TypeReference<>() {});
+        if (cached != null) return cached;
+
+        List<Map<String, Object>> results = fetchSearch(q);
+        if (!results.isEmpty()) writeCache(key, results, SEARCH_TTL);
+        return results;
+    }
+
+    private List<Map<String, Object>> fetchSearch(String query) {
         try {
             String encodedQuery = URLEncoder.encode(
-                    query.trim(),
+                    query,
                     StandardCharsets.UTF_8
             );
 
@@ -100,9 +126,15 @@ public class LocationSearchService {
 
             for (JsonNode place : root) {
 
-                String placeName =
+                // A short name to show and store ("Kandy Clock Tower"); the rest of the address goes on a second line.
+                String displayName =
                         place.path("display_name")
                                 .asText("");
+                String placeName = place.path("name").asText("").trim();
+                if (placeName.isEmpty()) {
+                    placeName = displayName.contains(",") ? displayName.substring(0, displayName.indexOf(',')).trim() : displayName;
+                }
+                String secondaryText = addressContext(displayName, placeName);
 
                 String placeId =
                         place.path("place_id")
@@ -132,6 +164,11 @@ public class LocationSearchService {
                 location.put(
                         "placeName",
                         placeName
+                );
+
+                location.put(
+                        "secondaryText",
+                        secondaryText
                 );
 
                 location.put(
@@ -166,6 +203,23 @@ public class LocationSearchService {
     }
 
     public Map<String, Object> reverseGeocode(double latitude, double longitude) {
+        Map<String, Object> location = fetchReverse(latitude, longitude);
+        if (location != null) {
+            return location;
+        }
+
+        // Fallback placeholder
+        Map<String, Object> fallback = new HashMap<>();
+        fallback.put("placeId", "pin-" + System.currentTimeMillis());
+        fallback.put("placeName", String.format(java.util.Locale.US, "Pinned Location (%.4f, %.4f)", latitude, longitude));
+        fallback.put("cityName", "");
+        fallback.put("latitude", latitude);
+        fallback.put("longitude", longitude);
+        return fallback;
+    }
+
+    /** Nominatim's answer for a point, or null when it has none. */
+    private Map<String, Object> fetchReverse(double latitude, double longitude) {
         try {
             String url = NOMINATIM_REVERSE_URL
                     + "?lat=" + latitude
@@ -213,15 +267,39 @@ public class LocationSearchService {
         } catch (Exception e) {
             System.err.println("Nominatim reverse geocode failed: " + e.getMessage());
         }
+        return null;
+    }
 
-        // Fallback placeholder
-        Map<String, Object> fallback = new HashMap<>();
-        fallback.put("placeId", "pin-" + System.currentTimeMillis());
-        fallback.put("placeName", String.format(java.util.Locale.US, "Pinned Location (%.4f, %.4f)", latitude, longitude));
-        fallback.put("cityName", "");
-        fallback.put("latitude", latitude);
-        fallback.put("longitude", longitude);
-        return fallback;
+    /**
+     * "Kandy Clock Tower, Sri Dalada Veediya, Kandy, Kandy District, Central Province, 20000, Sri Lanka" ->
+     * "Sri Dalada Veediya, Kandy, Kandy District": the address after the name, without postcode and country.
+     */
+    static String addressContext(String displayName, String placeName) {
+        List<String> parts = new ArrayList<>();
+        for (String part : displayName.split(",")) {
+            String p = part.trim();
+            if (p.isEmpty() || p.equalsIgnoreCase(placeName) || p.equalsIgnoreCase("Sri Lanka") || p.matches("[0-9]{4,6}")) continue;
+            if (!parts.contains(p)) parts.add(p);
+        }
+        return String.join(", ", parts.subList(0, Math.min(3, parts.size())));
+    }
+
+    private <T> T readCache(String key, TypeReference<T> type) {
+        try {
+            String json = redis.opsForValue().get(key);
+            return json == null ? null : objectMapper.readValue(json, type);
+        } catch (Exception e) {
+            System.err.println("Place cache read failed for " + key + ": " + e.getMessage());
+            return null;
+        }
+    }
+
+    private void writeCache(String key, Object value, Duration ttl) {
+        try {
+            redis.opsForValue().set(key, objectMapper.writeValueAsString(value), ttl);
+        } catch (Exception e) {
+            System.err.println("Place cache write failed for " + key + ": " + e.getMessage());
+        }
     }
 
     private String extractCityName(

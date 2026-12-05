@@ -18,6 +18,8 @@ import {
 import NominatimPlacePicker from "@/components/places/NominatimPlacePicker";
 import { SOON_MINUTES } from "@/features/passenger/lib/busProgress";
 import { BLOCKING_STATUSES, clockAt, formatClock, formatWait, journeyRisk } from "@/features/passenger/lib/journeyTiming";
+import DemoBusTag from "@/components/bus/DemoBusTag";
+import { isDemoBus } from "@/lib/demoBus";
 
 const RISK_ICONS = { good: CircleCheck, warning: TriangleAlert, danger: CircleX };
 
@@ -343,6 +345,7 @@ export default function JourneyPlannerTab({
                         ) : (
                           <span className="ui-tag">Walk only</span>
                         )}
+                        {busLegs.some(isDemoBus) && <DemoBusTag />}
                       </div>
                       <div className="plan-duration">
                         <span className="ui-num">{plan.totalDurationMinutes}</span>
@@ -421,6 +424,7 @@ export default function JourneyPlannerTab({
                                     <span className="ui-plate ui-plate--sm">{leg.routeNumber}</span>
                                     Board at {leg.fromName}
                                     {leg.hasLiveBus && <span className="ui-dot ui-dot--live" title="Bus is live" />}
+                                    {isDemoBus(leg) && <DemoBusTag />}
                                   </span>
                                   <BoardingLine t={t} departAt={departAt} />
                                   <span className="plan-step-sub">

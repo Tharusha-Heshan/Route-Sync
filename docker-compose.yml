@@ -1,0 +1,14 @@
+# Local services for development. Start Redis with: docker compose up -d redis
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: routesync-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+
+volumes:
+  redis-data:

@@ -46,17 +46,13 @@ public class BusController {
         return busService.findActiveBuses();
     }
 
-    @GetMapping("/origins")
-    public ResponseEntity<List<String>> getOriginCities() {
-        return ResponseEntity.ok(busService.findOriginCities());
+    /** [start city, end city] of each live or scheduled bus's trip (for the Find a bus pickers). */
+    @GetMapping("/trip-ends")
+    public ResponseEntity<List<List<String>>> getTripEnds() {
+        return ResponseEntity.ok(busService.findTripEnds());
     }
 
-    @GetMapping("/destinations")
-    public ResponseEntity<List<String>> getDestinationCities() {
-        return ResponseEntity.ok(busService.findDestinationCities());
-    }
-
-    /** Active buses matching the selected origin and destination, taking travelDirection into account. */
+    /** Live or scheduled buses whose trip starts at the origin city and ends at the destination city. */
     @GetMapping("/search")
     public ResponseEntity<List<Bus>> searchBuses(@RequestParam String origin, @RequestParam String destination) {
         if (isBlank(origin) || isBlank(destination)) {

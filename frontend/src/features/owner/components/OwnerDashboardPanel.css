@@ -255,3 +255,10 @@
 .reg-add-pin .reg-pin-btn {
   margin-left: -8px;
 }
+
+/* Touch screens: the icon-only pin button grows with the other controls */
+@media (pointer: coarse) {
+  .reg-pin-btn.is-compact {
+    width: 40px;
+  }
+}

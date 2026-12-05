@@ -23,7 +23,7 @@ import java.util.StringJoiner;
  * Endpoint: https://router.project-osrm.org/route/v1/driving/{coordinates}
  * Returns geometry in Google Encoded Polyline format (overview=full, geometries=polyline).
  *
- * This is used by MockBusSeeder to give mock buses realistic road-following paths.
+ * Used by RoadRouteService as the fallback when Google Routes gives no route.
  */
 @Service
 public class OsrmRoutesClient {

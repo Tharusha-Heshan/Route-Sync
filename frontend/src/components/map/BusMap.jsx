@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MapPin, Plus, Minus, Maximize2 } from "lucide-react";
 import { loadGoogleMaps } from "@/lib/loadGoogleMaps";
-import { latLngToCell } from "h3-js";
-import { getHexagonPolygonCoordinates } from "@/lib/h3Transit";
 import { COLORS as C, infoWindowHtml } from "@/lib/theme";
 import "./BusMap.css";
+import { isDemoBus } from "@/lib/demoBus";
 
 const LIGHT_MAP_STYLE = [
   { elementType: "geometry", stylers: [{ color: "#F5F0E7" }] },
@@ -197,10 +196,6 @@ export default function BusMap({
   destination,
   onMapClick,
   closestBusId,
-  h3Hexagons = [],
-  showH3Hexagons = false,
-  h3HexagonColor = C.accent,
-  h3Layers = null, // Optional { dist0: [], dist1: [], dist2: [] }
   pickupLocation = null,
   dropoffLocation = null,
   waypointMarkers = [],
@@ -209,7 +204,6 @@ export default function BusMap({
   onDropoffPinned = null,
   onWaypointPinned = null,
   directJourney = null,
-  devMode = false,
   // When given, the map fits the selected route only when this value changes (an explicit user
   // choice), never on its own. When omitted, it fits whenever a different route is shown.
   fitRequestKey,
@@ -223,7 +217,6 @@ export default function BusMap({
   const debugRoutePointMarkerRef = useRef(null);
   const stopMarkersRef = useRef([]);
   const waypointMarkersRef = useRef([]);
-  const hexagonPolygonsRef = useRef([]);
   const userMarkerRef = useRef(null);
   const destMarkerRef = useRef(null);
   const pickupMarkerRef = useRef(null);
@@ -238,10 +231,6 @@ export default function BusMap({
   // Direct journey walking connectors & dev inspector overlays
   const pickupWalkLineRef = useRef(null);
   const dropoffWalkLineRef = useRef(null);
-  const devBoardMarkerRef = useRef(null);
-  const devAlightMarkerRef = useRef(null);
-  const devBoardHexPolygonRef = useRef(null);
-  const devAlightHexPolygonRef = useRef(null);
 
   const onPickupPinnedRef = useRef(onPickupPinned);
   onPickupPinnedRef.current = onPickupPinned;
@@ -549,68 +538,6 @@ export default function BusMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRoute, mapLoaded]);
 
-  // 2.5 Render Multi-Level H3 Hexagons Overlay (dist 0, dist 1, dist 2)
-  useEffect(() => {
-    if (!mapLoaded || !mapInstanceRef.current || !window.google) return;
-    const map = mapInstanceRef.current;
-    const googleMaps = window.google.maps;
-
-    // Clear previous hexagon polygons
-    hexagonPolygonsRef.current.forEach((poly) => poly.setMap(null));
-    hexagonPolygonsRef.current = [];
-
-    if (!showH3Hexagons) {
-      return;
-    }
-
-    // One multi-path polygon per layer instead of one polygon per cell: a long journey has
-    // well over a thousand cells across the three rings, and creating that many map objects
-    // (each with its own listener) froze the page on every plan selection.
-    const renderLayer = (cellIds, strokeColor, fillColor, strokeOpacity, fillOpacity, levelLabel) => {
-      if (!cellIds || cellIds.length === 0) return;
-      const paths = [];
-      for (const cellId of cellIds) {
-        const coords = getHexagonPolygonCoordinates(cellId);
-        if (coords && coords.length > 0) paths.push(coords);
-      }
-      if (paths.length === 0) return;
-
-      const polygon = new googleMaps.Polygon({
-        paths,
-        strokeColor,
-        strokeOpacity,
-        strokeWeight: 1.2,
-        fillColor,
-        fillOpacity,
-        map: map,
-        clickable: true,
-      });
-
-      polygon.addListener("click", (e) => {
-        if (infoWindowRef.current) {
-          const cellId = latLngToCell(e.latLng.lat(), e.latLng.lng(), 9);
-          infoWindowRef.current.setContent(infoWindowHtml({ title: levelLabel, meta: cellId }));
-          infoWindowRef.current.setPosition(e.latLng);
-          infoWindowRef.current.open(map);
-        }
-      });
-
-      hexagonPolygonsRef.current.push(polygon);
-    };
-
-    if (h3Layers) {
-      // 1. Distance 2 (Outer ring: pink / purple)
-      renderLayer(h3Layers.dist2, C.accentSoft, C.accentSoft, 0.9, 0.18, "Within 600 m walk");
-      // 2. Distance 1 (Middle ring: amber / orange)
-      renderLayer(h3Layers.dist1, "#FFBF66", "#FFBF66", 0.9, 0.22, "Within 300 m walk");
-      // 3. Distance 0 (Direct route cells: vibrant yellow)
-      renderLayer(h3Layers.dist0, C.accent, C.accent, 1, 0.3, "On the route");
-    } else if (h3Hexagons && h3Hexagons.length > 0) {
-      // Fallback single-level array
-      renderLayer(h3Hexagons, h3HexagonColor || C.accent, h3HexagonColor || C.accent, 0.9, 0.22, "H3 cell");
-    }
-  }, [h3Hexagons, h3Layers, showH3Hexagons, h3HexagonColor, mapLoaded]);
-
   // Debug: show passenger location -> nearest point on bus route
   useEffect(() => {
     if (!mapLoaded || !mapInstanceRef.current || !window.google) {
@@ -708,7 +635,7 @@ export default function BusMap({
     });
   }, [selectedRoute, mapLoaded]);
 
-  // 2.8 Render Direct Journey Walking Connectors & Dev Inspector Overlays
+  // 2.8 Render Direct Journey Walking Connectors
   useEffect(() => {
     if (!mapLoaded || !mapInstanceRef.current || !window.google) return;
     const map = mapInstanceRef.current;
@@ -722,24 +649,6 @@ export default function BusMap({
     if (dropoffWalkLineRef.current) {
       dropoffWalkLineRef.current.setMap(null);
       dropoffWalkLineRef.current = null;
-    }
-
-    // Clear previous dev markers & highlighted hexes
-    if (devBoardMarkerRef.current) {
-      devBoardMarkerRef.current.setMap(null);
-      devBoardMarkerRef.current = null;
-    }
-    if (devAlightMarkerRef.current) {
-      devAlightMarkerRef.current.setMap(null);
-      devAlightMarkerRef.current = null;
-    }
-    if (devBoardHexPolygonRef.current) {
-      devBoardHexPolygonRef.current.setMap(null);
-      devBoardHexPolygonRef.current = null;
-    }
-    if (devAlightHexPolygonRef.current) {
-      devAlightHexPolygonRef.current.setMap(null);
-      devAlightHexPolygonRef.current = null;
     }
 
     if (!directJourney) return;
@@ -767,7 +676,7 @@ export default function BusMap({
         geodesic: true,
         strokeColor: C.inkSecondary,
         strokeOpacity: 0,
-        strokeWeight: devMode ? 3.5 : 2.5,
+        strokeWeight: 2.5,
         icons: [{ icon: lineSymbol, offset: "0", repeat: "10px" }],
         map,
       });
@@ -796,119 +705,12 @@ export default function BusMap({
         geodesic: true,
         strokeColor: C.inkSecondary,
         strokeOpacity: 0,
-        strokeWeight: devMode ? 3.5 : 2.5,
+        strokeWeight: 2.5,
         icons: [{ icon: lineSymbol, offset: "0", repeat: "10px" }],
         map,
       });
     }
-
-    // --- Dev Mode Inspector: Highlight Snapped Vertices & H3 Matching Hexagons ---
-    if (devMode) {
-      // 1. Boarding Snapped Road Vertex Marker
-      if (boardPos) {
-        devBoardMarkerRef.current = new googleMaps.Marker({
-          position: boardPos,
-          map,
-          title: `[DEV] Boarding Road Vertex #${directJourney.boardPolylineIndex ?? "?"}`,
-          label: {
-            text: `#${directJourney.boardPolylineIndex ?? ""}`,
-            color: "#ffffff",
-            fontSize: "10px",
-            fontWeight: "500",
-          },
-          icon: {
-            path: googleMaps.SymbolPath.CIRCLE,
-            scale: 13,
-            fillColor: C.ink,
-            fillOpacity: 0.95,
-            strokeColor: "#ffffff",
-            strokeWeight: 2,
-          },
-          zIndex: 9999,
-        });
-
-        devBoardMarkerRef.current.addListener("click", () => {
-          if (infoWindowRef.current) {
-            infoWindowRef.current.setContent(infoWindowHtml({
-              title: "Snapped boarding point",
-              lines: [`Vertex #${directJourney.boardPolylineIndex ?? "?"} of ${directJourney.totalPolylinePoints ?? "?"}`, `Walk to road ${directJourney.pickupWalkMeters} m`],
-              meta: `${directJourney.pickupHex || "No cell"} · level ${directJourney.pickupDistanceLevel ?? "?"}`,
-            }));
-            infoWindowRef.current.open(map, devBoardMarkerRef.current);
-          }
-        });
-      }
-
-      // 2. Alighting Snapped Road Vertex Marker
-      if (alightPos) {
-        devAlightMarkerRef.current = new googleMaps.Marker({
-          position: alightPos,
-          map,
-          title: `[DEV] Alighting Road Vertex #${directJourney.alightPolylineIndex ?? "?"}`,
-          label: {
-            text: `#${directJourney.alightPolylineIndex ?? ""}`,
-            color: "#ffffff",
-            fontSize: "10px",
-            fontWeight: "500",
-          },
-          icon: {
-            path: googleMaps.SymbolPath.CIRCLE,
-            scale: 13,
-            fillColor: C.accentStrong,
-            fillOpacity: 0.95,
-            strokeColor: "#ffffff",
-            strokeWeight: 2,
-          },
-          zIndex: 9999,
-        });
-
-        devAlightMarkerRef.current.addListener("click", () => {
-          if (infoWindowRef.current) {
-            infoWindowRef.current.setContent(infoWindowHtml({
-              title: "Snapped drop-off point",
-              lines: [`Vertex #${directJourney.alightPolylineIndex ?? "?"} of ${directJourney.totalPolylinePoints ?? "?"}`, `Walk to destination ${directJourney.dropoffWalkMeters} m`],
-              meta: `${directJourney.dropoffHex || "No cell"} · level ${directJourney.dropoffDistanceLevel ?? "?"}`,
-            }));
-            infoWindowRef.current.open(map, devAlightMarkerRef.current);
-          }
-        });
-      }
-
-      // 3. Highlight Boarding H3 Cell
-      if (directJourney.pickupHex) {
-        const boardCoords = getHexagonPolygonCoordinates(directJourney.pickupHex);
-        if (boardCoords && boardCoords.length > 0) {
-          devBoardHexPolygonRef.current = new googleMaps.Polygon({
-            paths: boardCoords,
-            strokeColor: C.ink,
-            strokeOpacity: 0.95,
-            strokeWeight: 2.5,
-            fillColor: C.ink,
-            fillOpacity: 0.25,
-            map,
-            zIndex: 900,
-          });
-        }
-      }
-
-      // 4. Highlight Alighting H3 Cell
-      if (directJourney.dropoffHex) {
-        const alightCoords = getHexagonPolygonCoordinates(directJourney.dropoffHex);
-        if (alightCoords && alightCoords.length > 0) {
-          devAlightHexPolygonRef.current = new googleMaps.Polygon({
-            paths: alightCoords,
-            strokeColor: C.accentStrong,
-            strokeOpacity: 0.95,
-            strokeWeight: 2.5,
-            fillColor: C.accentStrong,
-            fillOpacity: 0.25,
-            map,
-            zIndex: 900,
-          });
-        }
-      }
-    }
-  }, [directJourney, pickupLocation, dropoffLocation, devMode, mapLoaded]);
+  }, [directJourney, pickupLocation, dropoffLocation, mapLoaded]);
 
   // 3. Render User Location Marker & FlyTo (only initial flyTo or when no route is active)
   useEffect(() => {
@@ -1102,7 +904,7 @@ export default function BusMap({
       };
 
       const { route, towards } = describeBus(bus);
-      const title = `${route}${towards ? ` towards ${towards}` : ""} · ${bus.plateNumber || bus.id}`;
+      const title = `${route}${towards ? ` towards ${towards}` : ""} · ${bus.plateNumber || bus.id}${isDemoBus(bus) ? " · Demo bus (simulated)" : ""}`;
 
       let marker = busMarkersRef.current.get(bus.id);
 
@@ -1122,7 +924,10 @@ export default function BusMap({
           if (infoWindowRef.current) {
             infoWindowRef.current.setContent(infoWindowHtml({
               title: info.towards ? `${info.route} → ${info.towards}` : info.route,
-              lines: [`${Math.round(latest.speed || 0)} km/h`],
+              lines: [
+                `${Math.round(latest.speed || 0)} km/h`,
+                ...(isDemoBus(latest) ? ["Demo bus: simulated, not a real registered bus"] : []),
+              ],
               meta: latest.plateNumber || latest.id,
             }));
             infoWindowRef.current.open(map, marker);

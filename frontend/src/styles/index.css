@@ -257,92 +257,6 @@ svg.lucide {
   display: none;
 }
 
-/* Developer pages */
-.topbar-dev {
-  position: relative;
-}
-
-.topbar-dev-trigger {
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 8px 0 10px;
-  border-radius: var(--r-md);
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-  white-space: nowrap;
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-
-.topbar-dev-trigger:hover,
-.topbar-dev-trigger[aria-expanded="true"] {
-  background: var(--paper);
-  color: var(--ink);
-}
-
-.topbar-dev-trigger.is-current {
-  color: var(--ink);
-  font-weight: 500;
-}
-
-.topbar-dev-trigger.is-current > svg:first-child {
-  color: var(--accent-strong);
-}
-
-.topbar-dev-chevron {
-  transition: transform var(--dur-fast) var(--ease);
-}
-
-.topbar-dev-trigger[aria-expanded="true"] .topbar-dev-chevron {
-  transform: rotate(180deg);
-}
-
-.topbar-dev-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 60;
-  min-width: 240px;
-  padding: 4px;
-  background: var(--surface);
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-md);
-  animation: ui-menu-in var(--dur-menu) var(--ease);
-}
-
-.topbar-dev-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 10px;
-  border-radius: var(--r-md);
-  color: var(--ink);
-  text-decoration: none;
-  transition: background-color var(--dur-fast) var(--ease);
-}
-
-.topbar-dev-item:hover {
-  background: var(--paper);
-}
-
-.topbar-dev-item > svg {
-  flex-shrink: 0;
-  color: var(--accent-strong);
-}
-
-.topbar-dev-item-text {
-  display: flex;
-  flex-direction: column;
-  font-size: var(--text-md);
-}
-
-.topbar-dev-item-text .ui-muted {
-  font-size: var(--text-xs);
-}
-
 /* Page actions + live status on the right */
 .topbar-actions {
   display: flex;
@@ -396,23 +310,12 @@ svg.lucide {
   }
 
   .topbar-nav-label,
-  .topbar-dev-label,
   .topbar-connection-label {
     display: none;
   }
 
   .topbar-nav-short {
     display: inline;
-  }
-
-  .topbar-dev-trigger {
-    padding: 0 6px;
-    gap: 2px;
-  }
-
-  .topbar-dev-menu {
-    left: auto;
-    right: -80px;
   }
 
   .topbar-connection {
@@ -467,6 +370,15 @@ svg.lucide {
   opacity: 0.5;
 }
 
+/* Filled buttons rest on paper when disabled, so they read as "not yet" rather than a grey slab */
+.ui-btn--primary:disabled,
+.ui-btn--accent:disabled,
+.ui-btn--danger-solid:disabled {
+  opacity: 1;
+  background: var(--paper-raised);
+  color: var(--ink-3);
+}
+
 .ui-btn svg {
   flex-shrink: 0;
 }
@@ -478,6 +390,7 @@ svg.lucide {
 
 .ui-btn--primary:hover:not(:disabled) {
   background: #1F2133;
+  box-shadow: var(--shadow-sm);
 }
 
 .ui-btn--secondary {
@@ -725,7 +638,9 @@ textarea.ui-input {
 }
 
 .ui-menu-item-meta {
-  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--text-xs);
   line-height: 16px;
   color: var(--ink-3);
@@ -968,6 +883,18 @@ textarea.ui-input {
 .ui-tag--negative {
   background: var(--negative-wash);
   color: var(--negative);
+}
+
+/* Simulated (demo) bus: dashed outline so it reads as "not real" next to solid live plates */
+.ui-tag--demo {
+  height: 20px;
+  padding: 0 6px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  outline: 1px dashed var(--ink-3);
+  outline-offset: -1px;
+  color: var(--ink-2);
+  font-weight: 500;
 }
 
 .ui-notice {
@@ -1319,7 +1246,7 @@ textarea.ui-input {
 }
 
 /* --------------------------------------------------------------------------
-   Route stop list (owner registration, mock studio)
+   Route stop list (owner registration)
    -------------------------------------------------------------------------- */
 
 .reg-route {
@@ -1454,5 +1381,60 @@ body {
   textarea,
   .ui-input {
     font-size: 16px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Touch screens: every control at least 40-44px tall, so a thumb hits it
+   -------------------------------------------------------------------------- */
+
+@media (pointer: coarse) {
+  .ui-btn {
+    height: 44px;
+  }
+
+  .ui-btn--sm {
+    height: 40px;
+  }
+
+  .ui-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .ui-icon-btn--sm {
+    width: 32px;
+    height: 32px;
+  }
+
+  .ui-input,
+  .register-input-field {
+    height: 44px;
+  }
+
+  .ui-segmented button {
+    height: 40px;
+  }
+
+  .ui-chip {
+    height: 36px;
+    padding: 0 12px;
+  }
+
+  .ui-menu-item {
+    min-height: 44px;
+  }
+
+  .topbar-nav-link {
+    height: 36px;
+  }
+
+  .topbar-actions .ui-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .ui-brand {
+    min-height: 40px;
   }
 }

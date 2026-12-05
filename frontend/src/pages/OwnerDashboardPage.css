@@ -106,28 +106,12 @@
 }
 
 .owner-route-stats {
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-}
-
-.owner-hex-toggle {
-  height: 32px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 0 8px;
-  border-radius: var(--r-md);
+  min-height: 32px;
   font-size: var(--text-sm);
   color: var(--ink-2);
-  transition: background-color var(--dur-fast) var(--ease);
-}
-
-.owner-hex-toggle:hover {
-  background: var(--paper);
-}
-
-.owner-hex-toggle .ui-mono {
-  font-size: var(--text-xs);
 }
 
 @media (max-width: 1100px) {

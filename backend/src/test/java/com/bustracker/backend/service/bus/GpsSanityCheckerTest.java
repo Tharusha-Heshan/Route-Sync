@@ -2,12 +2,22 @@ package com.bustracker.backend.service.bus;
 
 import com.bustracker.backend.config.ServiceArea;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
 
 class GpsSanityCheckerTest {
 
-    private final GpsSanityChecker checker = new GpsSanityChecker(new ServiceArea(5.7, 10.1, 79.4, 82.1));
+    private final GpsSanityChecker checker =
+            new GpsSanityChecker(new ServiceArea(5.7, 10.1, 79.4, 82.1), inMemoryRedis());
     private static final long T0 = 1_000_000L;
 
     @Test
@@ -50,5 +60,19 @@ class GpsSanityCheckerTest {
         assertNull(checker.check("bus", 6.9000, 79.8600, T0));
         checker.reset("bus");
         assertNull(checker.check("bus", 7.2000, 80.6000, T0 + 5_000));
+    }
+
+    /** A StringRedisTemplate whose get/set/delete use a plain map (expiry is not simulated). */
+    @SuppressWarnings("unchecked")
+    private static StringRedisTemplate inMemoryRedis() {
+        Map<String, String> store = new HashMap<>();
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> values = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(values);
+        when(values.get(anyString())).thenAnswer(inv -> store.get(inv.<String>getArgument(0)));
+        doAnswer(inv -> store.put(inv.getArgument(0), inv.getArgument(1)))
+                .when(values).set(anyString(), anyString(), any(Duration.class));
+        when(redis.delete(anyString())).thenAnswer(inv -> store.remove(inv.<String>getArgument(0)) != null);
+        return redis;
     }
 }

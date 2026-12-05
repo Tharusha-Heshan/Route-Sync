@@ -1,7 +1,7 @@
-import React, { useState, useCallback, useRef } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import OwnerDashboardPanel from "@/features/owner/components/OwnerDashboardPanel";
 import BusMap from "@/components/map/BusMap";
-import { ChevronRight, Route as RouteIcon } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import AppTopbar from "@/components/layout/AppTopbar";
 import { COLORS } from "@/lib/theme";
 import { decodePolyline } from "@/lib/routeDirections";
@@ -21,6 +21,106 @@ function toStopPayload(loc) {
 }
 import "./OwnerDashboardPage.css";
 
+const PREVIEW_DEBOUNCE_MS = 900;
+const NO_STATS = { distance: null, duration: null, loading: false, note: null };
+
+function coordKey(loc) {
+  if (!loc) return null;
+  const lat = Number(loc.latitude);
+  const lng = Number(loc.longitude);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? `${lat.toFixed(6)},${lng.toFixed(6)}` : null;
+}
+
+/**
+ * Draws the road path for the owner's stops: the saved path when the stops are unchanged, otherwise one
+ * computed by the server (cached per stops), or straight lines when that fails. `isCurrent()` turns false
+ * once newer stops have arrived, so a slow answer never overwrites a newer preview.
+ */
+async function drawRoutePreview(pathData, cache, isCurrent, setPreviewRoute, setRouteStats) {
+  const { originCity, destinationCity, stops, routePolyline, travelDirection } = pathData;
+  const isReverse = travelDirection === "REVERSE";
+  const name = `${originCity || "Origin"} → ${destinationCity || "Destination"}`;
+
+  const stopCoords = (stops || [])
+    .filter((stop) => coordKey(stop) && !(Number(stop.latitude) === 0 && Number(stop.longitude) === 0))
+    .map((stop) => ({
+      latitude: Number(stop.latitude),
+      longitude: Number(stop.longitude),
+      name: stop.cityName || stop.placeName || "Unknown location",
+    }));
+
+  if (stopCoords.length < 2) {
+    setPreviewRoute(null);
+    setRouteStats(NO_STATS);
+    return;
+  }
+
+  const stopMarkers = stopCoords.map((stop, index) => ({
+    lat: stop.latitude,
+    lng: stop.longitude,
+    name: stop.name,
+    type: index === 0 ? "origin" : index === stopCoords.length - 1 ? "destination" : "intermediate",
+  }));
+  const show = (path) =>
+    setPreviewRoute({ id: "preview-route", name, color: COLORS.accent, path, stopMarkers });
+
+  // 1. The saved road path, exactly as passengers see it: no server call.
+  if (routePolyline) {
+    try {
+      const poly = routePolyline.trim();
+      const stored = poly.startsWith("[") && poly.endsWith("]") ? JSON.parse(poly) : decodePolyline(poly);
+      if (Array.isArray(stored) && stored.length >= 2) {
+        show(isReverse ? [...stored].reverse() : stored);
+        setRouteStats(NO_STATS);
+        return;
+      }
+    } catch (err) {
+      console.warn("Could not read the saved road path, asking the server:", err);
+    }
+  }
+
+  // 2. Stops changed (or a new route): the server computes the path from the stops in their saved
+  // (outbound) order; it is flipped for display on a return trip.
+  const payload = {
+    originLocation: toStopPayload(pathData.routeOrigin),
+    middleStops: (pathData.middleStops || []).map((s) => toStopPayload(s.location)).filter(Boolean),
+    destinationLocation: toStopPayload(pathData.routeDestination),
+  };
+  if (!payload.originLocation || !payload.destinationLocation) return;
+  const cacheKey = JSON.stringify(payload);
+
+  let result = cache.get(cacheKey);
+  if (!result) {
+    setRouteStats({ ...NO_STATS, loading: true });
+    try {
+      const user = auth.currentUser;
+      if (!user) throw new Error("Sign in to preview the road path");
+      const res = await previewBusRoute(user, payload);
+      if (!res.ok) throw new Error(await readError(res, `Route preview failed (${res.status})`));
+      result = await res.json();
+      if (decodePolyline(result.encodedPolyline || "").length < 2) {
+        throw new Error("The server returned an empty road path");
+      }
+      cache.set(cacheKey, result);
+    } catch (error) {
+      if (!isCurrent()) return;
+      console.error("Road path preview failed, showing straight lines:", error);
+      show(stopCoords.map((s) => ({ latitude: s.latitude, longitude: s.longitude })));
+      setRouteStats({ ...NO_STATS, note: error.message || "Road path unavailable" });
+      return;
+    }
+  }
+  if (!isCurrent()) return;
+
+  const path = decodePolyline(result.encodedPolyline);
+  show(isReverse ? [...path].reverse() : path);
+  setRouteStats({
+    ...NO_STATS,
+    distance: result.distanceMeters ? `${(result.distanceMeters / 1000).toFixed(1)} km` : null,
+    duration: result.durationSeconds ? `${Math.round(result.durationSeconds / 60)} min` : null,
+  });
+}
+
 export default function OwnerDashboardPage() {
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
@@ -39,12 +139,7 @@ export default function OwnerDashboardPage() {
 
   const [liveBusPosition, setLiveBusPosition] = useState(null);
   const [previewRoute, setPreviewRoute] = useState(null);
-  const [showHexagons, setShowHexagons] = useState(true);
-  const [routeStats, setRouteStats] = useState({
-    distance: null,
-    duration: null,
-    loading: false,
-  });
+  const [routeStats, setRouteStats] = useState(NO_STATS);
 
   const [ownerLoggedIn, setOwnerLoggedIn] = useState(false);
 
@@ -86,154 +181,35 @@ export default function OwnerDashboardPage() {
     setLiveBusPosition(position);
   }, []);
 
-  // Compute or restore road path for preview
-  const handleSimulatePath = useCallback(async () => {
-    const {
-      originCity,
-      destinationCity,
-      stops,
-      routePolyline,
-      travelDirection,
-    } = pathData;
+  // Road path preview, redrawn whenever the stops (or the saved path, or the direction) change.
+  // A saved path is drawn at once; otherwise the server computes one after a short pause, so dragging
+  // a pin or typing does not fire a request per change. Results are cached per set of stops.
+  const pathDataRef = useRef(pathData);
+  useEffect(() => {
+    pathDataRef.current = pathData;
+  });
+  const previewCacheRef = useRef(new Map());
+  const previewSeqRef = useRef(0);
 
-    if (!stops || stops.length < 2) {
-      setPreviewRoute(null);
-      setRouteStats({ distance: null, duration: null, loading: false });
-      return;
-    }
+  const routeKey = JSON.stringify({
+    origin: coordKey(pathData.routeOrigin),
+    middle: (pathData.middleStops || []).map((s) => coordKey(s.location)),
+    destination: coordKey(pathData.routeDestination),
+    direction: pathData.travelDirection || "FORWARD",
+    saved: pathData.routePolyline ? `${pathData.routePolyline.length}:${pathData.routePolyline.slice(0, 24)}` : null,
+    names: (pathData.stops || []).map((s) => s?.cityName || s?.placeName || ""),
+  });
 
-    const stopCoords = stops
-      .filter((stop) => {
-        if (!stop) return false;
-        const lat = Number(stop.latitude);
-        const lng = Number(stop.longitude);
-        return (
-          Number.isFinite(lat) &&
-          Number.isFinite(lng) &&
-          !(lat === 0 && lng === 0)
-        );
-      })
-      .map((stop) => ({
-        latitude: Number(stop.latitude),
-        longitude: Number(stop.longitude),
-        name: stop.cityName || stop.placeName || "Unknown location",
-      }));
-
-    if (stopCoords.length < 2) {
-      setPreviewRoute(null);
-      setRouteStats({ distance: null, duration: null, loading: false });
-      return;
-    }
-
-    const fallbackMarkers = stopCoords.map((stop, index) => ({
-      lat: stop.latitude,
-      lng: stop.longitude,
-      name: stop.name,
-      type:
-        index === 0
-          ? "origin"
-          : index === stopCoords.length - 1
-          ? "destination"
-          : "intermediate",
-    }));
-
-    // 1. FAST PATH: If routePolyline was pre-computed and stored in database, use it directly!
-    // Exact same path as stored in DB and shown to passengers. Zero latency, no Google API calls.
-    if (routePolyline) {
-      try {
-        let storedPath = null;
-        const poly = routePolyline.trim();
-
-        if (poly.startsWith("[") && poly.endsWith("]")) {
-          storedPath = JSON.parse(poly);
-        } else {
-          storedPath = decodePolyline(poly);
-        }
-
-        if (Array.isArray(storedPath) && storedPath.length >= 2) {
-          const isReverse = travelDirection === "REVERSE";
-          if (isReverse) {
-            storedPath = [...storedPath].reverse();
-          }
-
-          setPreviewRoute({
-            id: "preview-route",
-            name: `${originCity || "Origin"} → ${
-              destinationCity || "Destination"
-            }`,
-            color: COLORS.accent,
-            path: storedPath,
-            stopMarkers: fallbackMarkers,
-          });
-
-          setRouteStats({
-            distance: null,
-            duration: null,
-            loading: false,
-          });
-          return;
-        }
-      } catch (err) {
-        console.warn(
-          "Failed to decode stored routePolyline in owner dashboard, computing via API:",
-          err
-        );
-      }
-    }
-
-    // 2. No stored road path yet (registering, or stops edited): the server computes a preview.
-    // Stops go in their saved (outbound) order; the path is flipped for display on a return trip.
-    setRouteStats({ distance: null, duration: null, loading: true });
-
-    try {
-      const user = auth.currentUser;
-      if (!user) throw new Error("Sign in to preview the road path");
-      const res = await previewBusRoute(user, {
-        originLocation: toStopPayload(pathData.routeOrigin),
-        middleStops: (pathData.middleStops || []).map((s) => toStopPayload(s.location)).filter(Boolean),
-        destinationLocation: toStopPayload(pathData.routeDestination),
-      });
-      if (!res.ok) throw new Error(await readError(res, `Route preview failed (${res.status})`));
-      const result = await res.json();
-
-      let path = decodePolyline(result.encodedPolyline || "");
-      if (path.length < 2) throw new Error("The server returned an empty road path");
-      if (travelDirection === "REVERSE") path = [...path].reverse();
-
-      setPreviewRoute({
-        id: "preview-route",
-        name: `${originCity || "Origin"} → ${destinationCity || "Destination"}`,
-        color: COLORS.accent,
-        path,
-        stopMarkers: fallbackMarkers,
-        h3Cells: Array.isArray(result.h3Cells) ? result.h3Cells : [],
-      });
-
-      setRouteStats({
-        distance: result.distanceMeters ? `${(result.distanceMeters / 1000).toFixed(1)} km` : null,
-        duration: result.durationSeconds ? `${Math.round(result.durationSeconds / 60)} min` : null,
-        loading: false,
-      });
-    } catch (error) {
-      console.error(
-        "Route calculation failed, falling back to direct lines:",
-        error
-      );
-
-      setPreviewRoute({
-        id: "preview-route",
-        name: `${originCity || "Origin"} → ${destinationCity || "Destination"}`,
-        color: COLORS.accent,
-        path: stopCoords.map((s) => ({
-          latitude: s.latitude,
-          longitude: s.longitude,
-        })),
-        stopMarkers: fallbackMarkers,
-      });
-
-      setRouteStats({ distance: null, duration: null, loading: false });
-    }
-  }, [pathData]);
+  useEffect(() => {
+    const seq = ++previewSeqRef.current;
+    const isCurrent = () => seq === previewSeqRef.current;
+    const hasSavedPath = Boolean(pathDataRef.current.routePolyline);
+    const timer = setTimeout(
+      () => drawRoutePreview(pathDataRef.current, previewCacheRef.current, isCurrent, setPreviewRoute, setRouteStats),
+      hasSavedPath ? 0 : PREVIEW_DEBOUNCE_MS
+    );
+    return () => clearTimeout(timer);
+  }, [routeKey]);
 
   const ownerBusForMap =
     pathData.busId && liveBusPosition
@@ -248,9 +224,6 @@ export default function OwnerDashboardPage() {
           },
         ]
       : [];
-
-  // Coverage cells come from the server: the preview's, or the saved route's
-  const h3Hexagons = previewRoute?.h3Cells || pathData.h3Cells || [];
 
   const stopCount = pathData.stops.length;
 
@@ -290,7 +263,7 @@ export default function OwnerDashboardPage() {
                 stops: [],
               });
               setPreviewRoute(null);
-              setRouteStats({ distance: null, duration: null, loading: false });
+              setRouteStats(NO_STATS);
             }}
           />
         </aside>
@@ -300,8 +273,6 @@ export default function OwnerDashboardPage() {
             <BusMap
               buses={ownerBusForMap}
               selectedRoute={previewRoute}
-              h3Hexagons={h3Hexagons}
-              showH3Hexagons={showHexagons}
               // While the route form is open its stops are shown as pins; start and end can be dragged.
               pickupLocation={pathData.isEditingRoute ? pathData.routeOrigin : null}
               dropoffLocation={pathData.isEditingRoute ? pathData.routeDestination : null}
@@ -340,43 +311,22 @@ export default function OwnerDashboardPage() {
               </div>
 
               <div className="owner-map-toolbar-side">
-                {!routeStats.loading && (routeStats.distance || routeStats.duration) && (
-                  <span className="owner-route-stats ui-num">
-                    {[routeStats.distance, routeStats.duration].filter(Boolean).join(" · ")}
+                {routeStats.loading ? (
+                  <span className="owner-route-stats ui-muted">
+                    <span className="ui-spinner" />
+                    Updating road path
                   </span>
+                ) : routeStats.note ? (
+                  <span className="owner-route-stats ui-muted" title={routeStats.note}>
+                    Straight lines shown: road path unavailable
+                  </span>
+                ) : (
+                  (routeStats.distance || routeStats.duration) && (
+                    <span className="owner-route-stats ui-num">
+                      {[routeStats.distance, routeStats.duration].filter(Boolean).join(" · ")}
+                    </span>
+                  )
                 )}
-
-                <button
-                  type="button"
-                  className="owner-hex-toggle"
-                  role="switch"
-                  aria-checked={showHexagons}
-                  onClick={() => setShowHexagons((prev) => !prev)}
-                  title="Show the H3 cells passengers are matched against"
-                >
-                  <span className="ui-switch" aria-checked={showHexagons} />
-                  Coverage
-                  {h3Hexagons.length > 0 && <span className="ui-mono ui-muted">{h3Hexagons.length}</span>}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleSimulatePath}
-                  disabled={routeStats.loading || stopCount < 2}
-                  className="ui-btn ui-btn--primary ui-btn--sm"
-                >
-                  {routeStats.loading ? (
-                    <>
-                      <span className="ui-spinner" />
-                      Drawing
-                    </>
-                  ) : (
-                    <>
-                      <RouteIcon size={14} />
-                      Draw road path
-                    </>
-                  )}
-                </button>
               </div>
             </div>
           </main>

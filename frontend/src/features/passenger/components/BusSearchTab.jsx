@@ -2,6 +2,8 @@ import React from "react";
 import { Circle, MapPin, X, ArrowRight, ArrowUpDown, BusFront, ChevronRight } from "lucide-react";
 import PassengerLocationField from "./PassengerLocationField";
 import { busRisk } from "@/features/passenger/lib/journeyTiming";
+import DemoBusTag from "@/components/bus/DemoBusTag";
+import { isDemoBus } from "@/lib/demoBus";
 
 function getTripEnds(bus) {
   const isLive = Boolean(bus.isLive);
@@ -87,6 +89,8 @@ function CityField({
   showSuggestions,
   setShowSuggestions,
   onPick,
+  onOpen,
+  emptyText,
 }) {
   return (
     <div className="ui-field">
@@ -103,11 +107,13 @@ function CityField({
             const val = e.target.value;
             setQuery(val);
             setSelected("");
-            setShowSuggestions(val.trim().length > 0);
+            setShowSuggestions(true);
           }}
           onFocus={() => {
-            if (query.trim().length > 0) setShowSuggestions(true);
+            onOpen?.();
+            setShowSuggestions(true);
           }}
+          onClick={() => setShowSuggestions(true)}
           onKeyDown={(e) => {
             if (e.key === "Escape" || e.key === "Enter") setShowSuggestions(false);
           }}
@@ -132,7 +138,7 @@ function CityField({
           </button>
         )}
 
-        {showSuggestions && query.trim().length > 0 && (
+        {showSuggestions && (options.length > 0 || query.trim().length > 0 || emptyText) && (
           <div className="ui-menu" role="listbox">
             {options.length > 0 ? (
               options.map((location, index) => (
@@ -148,7 +154,9 @@ function CityField({
                 </button>
               ))
             ) : (
-              <div className="ui-menu-empty">No served city matches “{query}”</div>
+              <div className="ui-menu-empty">
+                {query.trim() && query !== selected ? `No served city matches “${query}”` : emptyText}
+              </div>
             )}
           </div>
         )}
@@ -174,6 +182,7 @@ export default function BusSearchTab({
   setShowBusDestinationSuggestions,
   handleSelectBusOrigin,
   handleSelectBusDestination,
+  refreshTripEnds,
   handleClearBusSearch,
   swapBusCities,
   busSearchLoading,
@@ -217,6 +226,15 @@ export default function BusSearchTab({
           showSuggestions={showBusOriginSuggestions}
           setShowSuggestions={setShowBusOriginSuggestions}
           onPick={handleSelectBusOrigin}
+          onOpen={() => {
+            refreshTripEnds();
+            setShowBusDestinationSuggestions(false);
+          }}
+          emptyText={
+            selectedBusDestination
+              ? `No bus trip ends at ${selectedBusDestination} right now`
+              : "No buses are running right now"
+          }
         />
         <button
           type="button"
@@ -241,6 +259,15 @@ export default function BusSearchTab({
           showSuggestions={showBusDestinationSuggestions}
           setShowSuggestions={setShowBusDestinationSuggestions}
           onPick={handleSelectBusDestination}
+          onOpen={() => {
+            refreshTripEnds();
+            setShowBusOriginSuggestions(false);
+          }}
+          emptyText={
+            selectedBusOrigin
+              ? `No bus trip starts at ${selectedBusOrigin} right now`
+              : "No buses are running right now"
+          }
         />
         <PassengerLocationField
           passengerLocation={passengerLocation}
@@ -317,6 +344,7 @@ export default function BusSearchTab({
                         </span>
                         <span className="bus-row-meta">
                           <span className="ui-mono">{bus.plateNumber || bus.id}</span>
+                          {isDemoBus(bus) && <DemoBusTag />}
                           {isScheduled && <span>{isReverse ? "Return trip" : "Outbound trip"}</span>}
                         </span>
                       </span>

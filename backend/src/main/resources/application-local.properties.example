@@ -1,6 +1,10 @@
 # Copy this file to application-local.properties (same folder) and fill in your values.
 # application-local.properties is gitignored. Instead of this file you can set environment variables:
-# DB_URL, DB_USERNAME, DB_PASSWORD, GOOGLE_MAPS_API_KEY are used for any value this file leaves out.
+# DB_URL, DB_USERNAME, DB_PASSWORD, GOOGLE_MAPS_API_KEY, REDIS_HOST, REDIS_PORT and
+# REDIS_PASSWORD are used for any value this file leaves out.
 
 spring.datasource.password=your-postgres-password
 google.maps.api-key=your-google-maps-server-key
+# Optional: Redis (defaults to localhost:6379, no password; `docker compose up -d redis` from the repo root)
+# spring.data.redis.host=localhost
+# spring.data.redis.password=

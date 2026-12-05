@@ -2,9 +2,8 @@ import { apiFetch, toQuery } from "./client";
 
 // ---- Passenger (public) ----
 
-export const getOriginCities = () => apiFetch("/api/buses/origins");
-
-export const getDestinationCities = () => apiFetch("/api/buses/destinations");
+/** [start city, end city] of each live or scheduled bus's trip: string[][]. */
+export const getTripEnds = () => apiFetch("/api/buses/trip-ends");
 
 export const searchBuses = (origin, destination) =>
   apiFetch(`/api/buses/search${toQuery({ origin, destination })}`);
@@ -16,7 +15,7 @@ export const getMyBus = (user) => apiFetch("/api/buses/my-bus", { user });
 export const registerBus = (user, payload) =>
   apiFetch("/api/buses/register", { method: "POST", user, body: payload });
 
-/** Road path for the form's stops, computed by the server: { encodedPolyline, distanceMeters, durationSeconds, h3Cells }. */
+/** Road path for the form's stops, computed by the server: { encodedPolyline, distanceMeters, durationSeconds }. */
 export const previewBusRoute = (user, stops) =>
   apiFetch("/api/buses/route-preview", { method: "POST", user, body: stops });
 

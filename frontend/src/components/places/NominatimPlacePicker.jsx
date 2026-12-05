@@ -18,9 +18,11 @@ export default function NominatimPlacePicker({
   const [loading, setLoading] = useState(false);
 
   // Keep the text field synchronized with the selected value.
-  useEffect(() => {
+  const [shownValue, setShownValue] = useState(value);
+  if (value !== shownValue) {
+    setShownValue(value);
     setQuery(value?.placeName || "");
-  }, [value]);
+  }
 
   // Clear pending debounce when component unmounts.
   useEffect(() => {
@@ -145,8 +147,8 @@ export default function NominatimPlacePicker({
               <MapPin size={16} strokeWidth={1.5} />
               <span className="ui-menu-item-text">
                 <span>{location.placeName}</span>
-                {location.cityName && location.cityName !== location.placeName && (
-                  <span className="ui-menu-item-meta">{location.cityName}</span>
+                {(location.secondaryText || (location.cityName !== location.placeName && location.cityName)) && (
+                  <span className="ui-menu-item-meta">{location.secondaryText || location.cityName}</span>
                 )}
               </span>
             </button>

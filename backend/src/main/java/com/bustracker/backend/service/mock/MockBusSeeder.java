@@ -1,228 +1,256 @@
 package com.bustracker.backend.service.mock;
 
-import com.bustracker.backend.client.GoogleRoutesClient;
-import com.bustracker.backend.client.OsrmRoutesClient;
-import com.bustracker.backend.util.PolylineDecoder;
-
+import com.bustracker.backend.cluster.ClusterLock;
 import com.bustracker.backend.entity.Bus;
 import com.bustracker.backend.entity.Owner;
 import com.bustracker.backend.entity.RouteLocation;
 import com.bustracker.backend.entity.RouteWaypoint;
 import com.bustracker.backend.repository.BusRepository;
 import com.bustracker.backend.repository.OwnerRepository;
-import com.bustracker.backend.client.GoogleRoutesClient.LatLngPoint;
+import com.bustracker.backend.service.bus.BusSimulationService;
+import com.bustracker.backend.service.route.RoadRouteService;
+import com.bustracker.backend.service.transit.TransitGraphService;
+import com.bustracker.backend.util.PolylineDecoder;
 import com.bustracker.backend.util.PolylineDecoder.LatLng;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
+import java.io.IOException;
+import java.io.InputStream;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
+/**
+ * Seeds the demo buses from {@code demo-routes.json} so a fresh deployment has buses running across the
+ * country. Bus ids start with {@code MOCK-BUS-} ({@link Bus#isMock()}); demo buses no longer in the file are
+ * removed. Road paths come from {@link RoadRouteService} once per route and are reused on later starts while
+ * the stops are unchanged, so restarts cost no routing calls. When several backend instances start together,
+ * only the one that takes the Redis lock {@value #SEED_LOCK} seeds; the others pick the buses up from the
+ * database and the route events it publishes.
+ */
 @Component
 public class MockBusSeeder implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(MockBusSeeder.class);
+    private static final String DATA_FILE = "demo-routes.json";
+    private static final String OWNER_PREFIX = "mock-owner-";
+    static final String SEED_LOCK = "mock-seed:lock";
+    private static final Duration SEED_LOCK_TTL = Duration.ofMinutes(10);
 
     private final BusRepository busRepository;
     private final OwnerRepository ownerRepository;
-    private final GoogleRoutesClient googleRoutesClient;
-    private final OsrmRoutesClient osrmRoutesClient;
-    private final com.bustracker.backend.service.transit.TransitGraphService transitGraphService;
+    private final RoadRouteService roadRouteService;
+    private final TransitGraphService transitGraphService;
+    private final BusSimulationService simulationService;
+    private final ClusterLock clusterLock;
 
     @Value("${app.mock-buses.enabled:true}")
     private boolean mockBusesEnabled;
 
     public MockBusSeeder(BusRepository busRepository,
-                          OwnerRepository ownerRepository,
-                          GoogleRoutesClient googleRoutesClient,
-                          OsrmRoutesClient osrmRoutesClient,
-                          com.bustracker.backend.service.transit.TransitGraphService transitGraphService) {
+                         OwnerRepository ownerRepository,
+                         RoadRouteService roadRouteService,
+                         TransitGraphService transitGraphService,
+                         BusSimulationService simulationService,
+                         ClusterLock clusterLock) {
         this.busRepository = busRepository;
         this.ownerRepository = ownerRepository;
-        this.googleRoutesClient = googleRoutesClient;
-        this.osrmRoutesClient = osrmRoutesClient;
+        this.roadRouteService = roadRouteService;
         this.transitGraphService = transitGraphService;
-    }
-
-    @Override
-    @Transactional
-    public void run(String... args) {
-        seedAll(false);
-    }
-
-    /** Studio "reseed": same as startup, but asks the routing APIs again for every route. */
-    @Transactional
-    public void reseed() {
-        seedAll(true);
-    }
-
-    private void seedAll(boolean refreshPolylines) {
-        if (!mockBusesEnabled) {
-            log.info("Mock bus seeding is disabled by app.mock-buses.enabled=false");
-            return;
-        }
-
-        // Several buses per route so the journey planner has to pick the earliest one the passenger can catch.
-        // Buses on a route share one road polyline (one routing call per route, reused across restarts).
-        seedRoute("138", MockBusSeeder::route138, refreshPolylines, List.of(
-                new MockBusSpec("MOCK-BUS-138", "mock-owner-138", "NC-1380", "AC Luxury", "FORWARD", true, null),
-                new MockBusSpec("MOCK-BUS-138-B", "mock-owner-138-b", "NB-4521", "Standard", "FORWARD", true, null),
-                new MockBusSpec("MOCK-BUS-138-C", "mock-owner-138-c", "ND-7734", "Semi-Comfort", "REVERSE", true, null),
-                // Not live yet: leaves its first stop 20 minutes after the backend starts (or reseeds)
-                new MockBusSpec("MOCK-BUS-138-D", "mock-owner-138-d", "NC-2290", "AC Luxury", "FORWARD", false, 20)
-        ));
-
-        seedRoute("176", MockBusSeeder::route176, refreshPolylines, List.of(
-                new MockBusSpec("MOCK-BUS-176", "mock-owner-176", "ND-1760", "Semi-Comfort", "FORWARD", true, null),
-                new MockBusSpec("MOCK-BUS-176-B", "mock-owner-176-b", "NA-3317", "Standard", "FORWARD", true, null)
-        ));
-
-        seedRoute("154", MockBusSeeder::route154, refreshPolylines, List.of(
-                new MockBusSpec("MOCK-BUS-154", "mock-owner-154", "WP-1540", "Standard", "FORWARD", true, null)
-        ));
-
-        // Galle Road corridor: crosses 154 at Bambalapitiya / Wellawatte and meets 138 at Pettah
-        seedRoute("100", MockBusSeeder::route100, refreshPolylines, List.of(
-                new MockBusSpec("MOCK-BUS-100-A", "mock-owner-100-a", "NB-1001", "Standard", "FORWARD", true, null),
-                new MockBusSpec("MOCK-BUS-100-B", "mock-owner-100-b", "NC-1002", "AC Luxury", "FORWARD", true, null),
-                new MockBusSpec("MOCK-BUS-100-C", "mock-owner-100-c", "ND-1003", "Semi-Comfort", "REVERSE", true, null)
-        ));
-
-        // Index all seeded mock buses into the transit graph
-        busRepository.findAll().forEach(transitGraphService::addOrUpdateBusRoute);
+        this.simulationService = simulationService;
+        this.clusterLock = clusterLock;
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Seed data
+    // Seed file model
     // ---------------------------------------------------------------------------------------------
 
-    /** One bus on a route. departInMinutes != null means not live, with a departure that many minutes from now. */
-    private record MockBusSpec(String id, String ownerId, String plate, String busType,
-                               String initialDirection, boolean active, Integer departInMinutes) {}
+    record DemoData(List<DemoRoute> routes) {}
 
-    /** A route's stops. Built fresh for every bus because they are embedded values of each Bus row. */
-    private record RouteStops(RouteLocation origin, List<RouteWaypoint> waypoints, RouteLocation destination) {}
+    record DemoRoute(String routeNumber, List<DemoStop> stops, List<DemoBus> buses) {}
 
-    private static RouteLocation loc(String id, String place, String city, double lat, double lng) {
-        return new RouteLocation(id, place, city, lat, lng);
-    }
+    record DemoStop(String name, String city, double lat, double lng) {}
 
-    private static RouteStops route138() {
-        List<RouteWaypoint> w = new ArrayList<>();
-        w.add(new RouteWaypoint(loc("wp-138-1", "Delkanda Junction", "Delkanda", 6.8629229, 79.8989088), 1));
-        w.add(new RouteWaypoint(loc("wp-138-2", "Nugegoda Supermarket", "Nugegoda", 6.872879, 79.8890875), 2));
-        w.add(new RouteWaypoint(loc("wp-138-3", "Kirulapone Market", "Kirulapone", 6.8783415, 79.8646364), 3));
-        w.add(new RouteWaypoint(loc("wp-138-4", "Havelock Town", "Havelock Town", 6.8825525, 79.8575802), 4));
-        w.add(new RouteWaypoint(loc("wp-138-5", "Thummulla Junction", "Thummulla", 6.8970394, 79.8572486), 5));
-        w.add(new RouteWaypoint(loc("wp-138-6", "Town Hall", "Colombo 07", 6.9158555, 79.8589205), 6));
-        w.add(new RouteWaypoint(loc("wp-138-7", "Maradana Technical", "Maradana", 6.932196, 79.8568729), 7));
-        return new RouteStops(
-                loc("mock-p-138-0", "Maharagama Central Stand", "Maharagama", 6.8484554, 79.9229402),
-                w,
-                loc("mock-p-138-dest", "Pettah Central Bus Stand", "Pettah", 6.9339798, 79.8476448));
-    }
-
-    private static RouteStops route176() {
-        List<RouteWaypoint> w = new ArrayList<>();
-        w.add(new RouteWaypoint(loc("wp-176-1", "Kohuwala Junction", "Kohuwala", 6.8585, 79.8845), 1));
-        w.add(new RouteWaypoint(loc("wp-176-2", "Nugegoda Supermarket", "Nugegoda", 6.8724, 79.8886), 2));
-        w.add(new RouteWaypoint(loc("wp-176-3", "Nawala Junction", "Nawala", 6.8880, 79.8870), 3));
-        w.add(new RouteWaypoint(loc("wp-176-4", "Rajagiriya Flyover", "Rajagiriya", 6.9080, 79.8920), 4));
-        w.add(new RouteWaypoint(loc("wp-176-5", "Borella Junction", "Borella", 6.9145, 79.8775), 5));
-        w.add(new RouteWaypoint(loc("wp-176-6", "Dematagoda Station", "Dematagoda", 6.9310, 79.8760), 6));
-        return new RouteStops(
-                loc("mock-p-176-0", "Karagampitiya Bus Terminal", "Dehiwala", 6.8520, 79.8710),
-                w,
-                loc("mock-p-176-dest", "Hettiyawatte Junction", "Colombo", 6.9450, 79.8620));
-    }
-
-    private static RouteStops route154() {
-        List<RouteWaypoint> w = new ArrayList<>();
-        w.add(new RouteWaypoint(loc("wp-154-1", "Ratmalana Junction", "Ratmalana", 6.8280, 79.8720), 1));
-        w.add(new RouteWaypoint(loc("wp-154-2", "Mount Lavinia Junction", "Mount Lavinia", 6.8380, 79.8660), 2));
-        w.add(new RouteWaypoint(loc("wp-154-3", "Wellawatte Roxy", "Wellawatte", 6.8730, 79.8600), 3));
-        w.add(new RouteWaypoint(loc("wp-154-4", "Bambalapitiya Junction", "Bambalapitiya", 6.8920, 79.8560), 4));
-        w.add(new RouteWaypoint(loc("wp-154-5", "Borella Junction", "Borella", 6.9145, 79.8775), 5));
-        w.add(new RouteWaypoint(loc("wp-154-6", "Peliyagoda New Bridge", "Peliyagoda", 6.9530, 79.8800), 6));
-        return new RouteStops(
-                loc("mock-p-154-0", "Angulana Station", "Moratuwa", 6.8150, 79.8820),
-                w,
-                loc("mock-p-154-dest", "Kiribathgoda Bus Stand", "Kiribathgoda", 6.9800, 79.9280));
-    }
-
-    private static RouteStops route100() {
-        List<RouteWaypoint> w = new ArrayList<>();
-        w.add(new RouteWaypoint(loc("wp-100-1", "Galle Face", "Colombo 03", 6.9245, 79.8455), 1));
-        w.add(new RouteWaypoint(loc("wp-100-2", "Kollupitiya Junction", "Kollupitiya", 6.9110, 79.8500), 2));
-        w.add(new RouteWaypoint(loc("wp-100-3", "Bambalapitiya Junction", "Bambalapitiya", 6.8920, 79.8560), 3));
-        w.add(new RouteWaypoint(loc("wp-100-4", "Wellawatte Roxy", "Wellawatte", 6.8755, 79.8595), 4));
-        w.add(new RouteWaypoint(loc("wp-100-5", "Dehiwala Junction", "Dehiwala", 6.8510, 79.8655), 5));
-        w.add(new RouteWaypoint(loc("wp-100-6", "Mount Lavinia Junction", "Mount Lavinia", 6.8380, 79.8660), 6));
-        w.add(new RouteWaypoint(loc("wp-100-7", "Moratuwa Bus Stand", "Moratuwa", 6.7735, 79.8825), 7));
-        return new RouteStops(
-                loc("mock-p-100-0", "Pettah Central Bus Stand", "Pettah", 6.9339798, 79.8476448),
-                w,
-                loc("mock-p-100-dest", "Panadura Bus Stand", "Panadura", 6.7133, 79.9026));
-    }
+    record DemoBus(String id, String plate, String busType, String direction) {}
 
     // ---------------------------------------------------------------------------------------------
     // Seeding
     // ---------------------------------------------------------------------------------------------
 
-    private void seedRoute(String routeNumber, java.util.function.Supplier<RouteStops> stops,
-                           boolean refreshPolyline, List<MockBusSpec> specs) {
-        String polyline = refreshPolyline ? null : findReusablePolyline(specs, stops.get());
-        if (polyline == null) {
-            RouteStops r = stops.get();
-            polyline = fetchOrFallbackPolyline(r.origin(), r.waypoints(), r.destination());
+    @Override
+    @Transactional
+    public void run(String... args) {
+        if (!mockBusesEnabled) {
+            log.info("Demo bus seeding is disabled by app.mock-buses.enabled=false");
+            return;
+        }
+        if (!clusterLock.acquireOrRenew(SEED_LOCK, SEED_LOCK_TTL)) {
+            log.info("Another instance is seeding the demo buses; skipping");
+            return;
+        }
+        // Released once the seeding transaction has finished, so no other instance seeds over it.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                clusterLock.release(SEED_LOCK);
+            }
+        });
+
+        DemoData data = loadData();
+        if (data == null || data.routes() == null) return;
+
+        List<DemoRoute> routes = new ArrayList<>();
+        Set<String> keep = new HashSet<>();
+        for (DemoRoute route : data.routes()) {
+            if (route.stops() == null || route.stops().size() < 2 || route.buses() == null) {
+                log.warn("Skipping demo route {}: needs at least two stops and one bus", route.routeNumber());
+                continue;
+            }
+            routes.add(route);
+            route.buses().forEach(b -> keep.add(b.id()));
         }
 
-        for (MockBusSpec spec : specs) {
-            RouteStops r = stops.get();
-            Owner owner = ownerRepository.findById(spec.ownerId())
-                    .orElseGet(() -> ownerRepository.save(new Owner(spec.ownerId(), spec.ownerId() + "@mock.bus")));
+        // First, so a retired bus's plate is free before a new bus takes it (plates are unique).
+        removeRetiredDemoBuses(keep);
+        busRepository.flush();
+
+        routes.forEach(this::seedRoute);
+
+        // Index the demo buses into the transit graph (it was built from the DB before seeding)
+        for (String id : keep) {
+            busRepository.findById(id).ifPresent(transitGraphService::addOrUpdateBusRoute);
+        }
+        log.info("Demo buses ready: {} buses on {} routes", keep.size(), data.routes().size());
+    }
+
+    private DemoData loadData() {
+        try (InputStream in = MockBusSeeder.class.getClassLoader().getResourceAsStream(DATA_FILE)) {
+            if (in == null) {
+                log.warn("{} not found, no demo buses seeded", DATA_FILE);
+                return null;
+            }
+            return new ObjectMapper()
+                    .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                    .readValue(in, DemoData.class);
+        } catch (IOException e) {
+            log.error("Could not read {}: {}", DATA_FILE, e.getMessage());
+            return null;
+        }
+    }
+
+    private void seedRoute(DemoRoute route) {
+        String polyline = findReusablePolyline(route);
+        if (polyline == null) {
+            polyline = computePolyline(route);
+        }
+
+        for (DemoBus spec : route.buses()) {
+            if (spec.id() == null || !spec.id().startsWith("MOCK-BUS-")) {
+                log.warn("Skipping demo bus {}: ids must start with MOCK-BUS-", spec.id());
+                continue;
+            }
+            String ownerId = OWNER_PREFIX + spec.id().substring("MOCK-BUS-".length()).toLowerCase();
+            Owner owner = ownerRepository.findById(ownerId)
+                    .orElseGet(() -> ownerRepository.save(new Owner(ownerId, ownerId + "@demo.bus")));
 
             Bus bus = busRepository.findById(spec.id()).orElseGet(() -> {
-                Bus newBus = new Bus();
-                newBus.setId(spec.id());
-                return newBus;
+                Bus created = new Bus();
+                created.setId(spec.id());
+                created.setTravelDirection(spec.direction());
+                return created;
             });
 
             bus.setPlateNumber(spec.plate());
-            bus.setRouteNumber(routeNumber);
+            bus.setRouteNumber(route.routeNumber());
             bus.setBusType(spec.busType());
-            bus.setOriginLocation(r.origin());
-            bus.setDestinationLocation(r.destination());
-            bus.setWaypoints(r.waypoints());
-            bus.setActive(spec.active());
-            if (bus.getTravelDirection() == null || bus.getTravelDirection().isBlank()) {
-                bus.setTravelDirection(spec.initialDirection());
+            bus.setOriginLocation(origin(route));
+            bus.setDestinationLocation(destination(route));
+            // Mutate the managed collection instead of replacing it so Hibernate rewrites the rows cleanly.
+            if (bus.getWaypoints() == null) {
+                bus.setWaypoints(waypoints(route));
+            } else {
+                bus.getWaypoints().clear();
+                bus.getWaypoints().addAll(waypoints(route));
             }
-            if (spec.departInMinutes() != null) {
-                bus.setNextDepartureTime(LocalTime.now().plusMinutes(spec.departInMinutes())
-                        .format(DateTimeFormatter.ofPattern("HH:mm")));
-                bus.setNextTripDirection(spec.initialDirection());
+            bus.setActive(true);
+            bus.setNextDepartureTime(null);
+            bus.setNextTripDirection(null);
+            if (bus.getTravelDirection() == null || bus.getTravelDirection().isBlank()) {
+                bus.setTravelDirection(spec.direction());
             }
             if (!polyline.equals(bus.getRoutePolyline())) {
                 bus.setRoutePolyline(polyline);
                 bus.setH3Cells(null); // stale for the new road path; the graph derives them again
             }
             bus.setOwner(owner);
-
             busRepository.save(bus);
         }
-        log.info("Seeded route {} with {} mock buses", routeNumber, specs.size());
+        log.info("Seeded demo route {} with {} buses", route.routeNumber(), route.buses().size());
     }
 
-    /** A stored polyline from any bus of this route whose stops are unchanged, so restarts cost no routing calls. */
-    private String findReusablePolyline(List<MockBusSpec> specs, RouteStops wanted) {
-        for (MockBusSpec spec : specs) {
+    /** Deletes demo buses (and their demo owners) that are no longer in the seed file. */
+    private void removeRetiredDemoBuses(Set<String> keep) {
+        for (Bus bus : busRepository.findAll()) {
+            if (!bus.isMock() || keep.contains(bus.getId())) continue;
+            transitGraphService.removeBus(bus.getId());
+            simulationService.removeBus(bus.getId());
+            Owner owner = bus.getOwner();
+            if (owner != null) owner.setBus(null);
+            busRepository.delete(bus);
+            if (owner != null && owner.getFirebaseUid() != null && owner.getFirebaseUid().startsWith(OWNER_PREFIX)) {
+                ownerRepository.delete(owner);
+            }
+            log.info("Removed retired demo bus {}", bus.getId());
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Stops and road path
+    // ---------------------------------------------------------------------------------------------
+
+    private static RouteLocation location(DemoRoute route, int index) {
+        DemoStop s = route.stops().get(index);
+        return new RouteLocation("demo-" + route.routeNumber().toLowerCase() + "-" + index, s.name(), s.city(), s.lat(), s.lng());
+    }
+
+    private static RouteLocation origin(DemoRoute route) {
+        return location(route, 0);
+    }
+
+    private static RouteLocation destination(DemoRoute route) {
+        return location(route, route.stops().size() - 1);
+    }
+
+    private static List<RouteWaypoint> waypoints(DemoRoute route) {
+        List<RouteWaypoint> list = new ArrayList<>();
+        for (int i = 1; i < route.stops().size() - 1; i++) {
+            list.add(new RouteWaypoint(location(route, i), i));
+        }
+        return list;
+    }
+
+    private static List<RouteLocation> allStops(DemoRoute route) {
+        List<RouteLocation> stops = new ArrayList<>();
+        for (int i = 0; i < route.stops().size(); i++) stops.add(location(route, i));
+        return stops;
+    }
+
+    /** A stored polyline from any bus of this route whose stops are unchanged. */
+    private String findReusablePolyline(DemoRoute route) {
+        List<RouteLocation> wanted = allStops(route);
+        for (DemoBus spec : route.buses()) {
             Bus existing = busRepository.findById(spec.id()).orElse(null);
             if (existing == null) continue;
             String poly = existing.getRoutePolyline();
@@ -232,15 +260,18 @@ public class MockBusSeeder implements CommandLineRunner {
         return null;
     }
 
-    private static boolean sameStops(Bus bus, RouteStops wanted) {
-        if (!samePoint(bus.getOriginLocation(), wanted.origin())) return false;
-        if (!samePoint(bus.getDestinationLocation(), wanted.destination())) return false;
-        List<RouteWaypoint> have = bus.getWaypoints() == null ? List.of() : new ArrayList<>(bus.getWaypoints());
-        have.sort(java.util.Comparator.comparingInt(RouteWaypoint::getOrderIndex));
-        List<RouteWaypoint> want = wanted.waypoints();
-        if (have.size() != want.size()) return false;
+    private static boolean sameStops(Bus bus, List<RouteLocation> wanted) {
+        List<RouteLocation> have = new ArrayList<>();
+        have.add(bus.getOriginLocation());
+        if (bus.getWaypoints() != null) {
+            bus.getWaypoints().stream()
+                    .sorted(Comparator.comparingInt(RouteWaypoint::getOrderIndex))
+                    .forEach(w -> have.add(w.getLocation()));
+        }
+        have.add(bus.getDestinationLocation());
+        if (have.size() != wanted.size()) return false;
         for (int i = 0; i < have.size(); i++) {
-            if (!samePoint(have.get(i).getLocation(), want.get(i).getLocation())) return false;
+            if (!samePoint(have.get(i), wanted.get(i))) return false;
         }
         return true;
     }
@@ -250,89 +281,35 @@ public class MockBusSeeder implements CommandLineRunner {
         return Math.abs(a.getLatitude() - b.getLatitude()) < 1e-6 && Math.abs(a.getLongitude() - b.getLongitude()) < 1e-6;
     }
 
-    public String fetchOrFallbackPolyline(
-            RouteLocation origin,
-            List<RouteWaypoint> waypoints,
-            RouteLocation destination
-    ) {
-        // Prepare coordinates
-        OsrmRoutesClient.LatLngPoint osrmOrigin = new OsrmRoutesClient.LatLngPoint(origin.getLatitude(), origin.getLongitude());
-        OsrmRoutesClient.LatLngPoint osrmDest = new OsrmRoutesClient.LatLngPoint(destination.getLatitude(), destination.getLongitude());
-        List<OsrmRoutesClient.LatLngPoint> osrmIntermediates = new ArrayList<>();
-
-        LatLngPoint googleOrigin = new LatLngPoint(origin.getLatitude(), origin.getLongitude());
-        LatLngPoint googleDest = new LatLngPoint(destination.getLatitude(), destination.getLongitude());
-        List<LatLngPoint> googleIntermediates = new ArrayList<>();
-
-        if (waypoints != null) {
-            for (RouteWaypoint wp : waypoints) {
-                if (wp.getLocation() != null) {
-                    double lat = wp.getLocation().getLatitude();
-                    double lng = wp.getLocation().getLongitude();
-                    osrmIntermediates.add(new OsrmRoutesClient.LatLngPoint(lat, lng));
-                    googleIntermediates.add(new LatLngPoint(lat, lng));
-                }
-            }
-        }
-
-        // 1. Primary method: Google Routes API (exact same routing engine and polyline encoding as frontend)
+    /** Road path from Google Routes, then OSRM; a straight-line path between the stops as a last resort. */
+    private String computePolyline(DemoRoute route) {
+        List<RouteLocation> stops = allStops(route);
         try {
-            String googleEncoded = googleRoutesClient.computeEncodedRoadPolyline(googleOrigin, googleIntermediates, googleDest);
-            if (googleEncoded != null && !googleEncoded.trim().isEmpty()) {
-                log.info("Successfully fetched road-following polyline via Google Routes API.");
-                return googleEncoded;
+            RoadRouteService.RoadRoute road = roadRouteService.computeRoute(stops);
+            if (road != null && road.encodedPolyline() != null && !road.encodedPolyline().isBlank()) {
+                log.info("Road path for demo route {} from {}", route.routeNumber(), road.source());
+                return road.encodedPolyline();
             }
         } catch (Exception e) {
-            log.warn("Google Routes API encountered an error: {}", e.getMessage());
+            log.warn("Road routing failed for demo route {}: {}", route.routeNumber(), e.getMessage());
         }
-
-        // 2. Secondary fallback: OSRM API
-        try {
-            String osrmEncoded = osrmRoutesClient.computeEncodedRoadPolyline(osrmOrigin, osrmIntermediates, osrmDest);
-            if (osrmEncoded != null && !osrmEncoded.trim().isEmpty()) {
-                log.info("Successfully fetched road-following polyline via OSRM fallback.");
-                return osrmEncoded;
-            }
-        } catch (Exception e) {
-            log.warn("OSRM routing encountered an error: {}", e.getMessage());
-        }
-
-        // 3. Last resort fallback: Interpolation
-        log.warn("All road routing APIs failed or unavailable. Falling back to smooth interpolation.");
-        List<LatLng> fallbackPath = generateInterpolatedPath(origin, waypoints, destination, 20);
-        return PolylineDecoder.encode(fallbackPath);
+        log.warn("No road path for demo route {}, using straight lines between its stops", route.routeNumber());
+        return PolylineDecoder.encode(interpolate(stops, 20));
     }
 
-    private List<LatLng> generateInterpolatedPath(
-            RouteLocation origin,
-            List<RouteWaypoint> waypoints,
-            RouteLocation destination,
-            int stepsPerSegment
-    ) {
-        List<LatLng> keyPoints = new ArrayList<>();
-        keyPoints.add(new LatLng(origin.getLatitude(), origin.getLongitude()));
-        if (waypoints != null) {
-            for (RouteWaypoint wp : waypoints) {
-                if (wp.getLocation() != null) {
-                    keyPoints.add(new LatLng(wp.getLocation().getLatitude(), wp.getLocation().getLongitude()));
-                }
-            }
-        }
-        keyPoints.add(new LatLng(destination.getLatitude(), destination.getLongitude()));
-
+    private static List<LatLng> interpolate(List<RouteLocation> stops, int stepsPerSegment) {
         List<LatLng> result = new ArrayList<>();
-        for (int i = 0; i < keyPoints.size() - 1; i++) {
-            LatLng p1 = keyPoints.get(i);
-            LatLng p2 = keyPoints.get(i + 1);
-
+        for (int i = 0; i < stops.size() - 1; i++) {
+            RouteLocation a = stops.get(i);
+            RouteLocation b = stops.get(i + 1);
             for (int s = 0; s < stepsPerSegment; s++) {
-                double fraction = (double) s / stepsPerSegment;
-                double lat = p1.latitude() + (p2.latitude() - p1.latitude()) * fraction;
-                double lng = p1.longitude() + (p2.longitude() - p1.longitude()) * fraction;
-                result.add(new LatLng(lat, lng));
+                double f = (double) s / stepsPerSegment;
+                result.add(new LatLng(a.getLatitude() + (b.getLatitude() - a.getLatitude()) * f,
+                        a.getLongitude() + (b.getLongitude() - a.getLongitude()) * f));
             }
         }
-        result.add(keyPoints.get(keyPoints.size() - 1));
+        RouteLocation last = stops.get(stops.size() - 1);
+        result.add(new LatLng(last.getLatitude(), last.getLongitude()));
         return result;
     }
 }

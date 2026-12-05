@@ -2,6 +2,8 @@ import React from "react";
 import { ArrowLeft, ArrowRight, Clock, TriangleAlert, Info } from "lucide-react";
 import PassengerLocationField from "./PassengerLocationField";
 import { formatMeters } from "@/features/passenger/lib/busProgress";
+import DemoBusTag from "@/components/bus/DemoBusTag";
+import { isDemoBus } from "@/lib/demoBus";
 
 export default function LiveTrackingCard({
   selectedBus,
@@ -74,6 +76,7 @@ export default function LiveTrackingCard({
           </h2>
           <div className="detail-meta">
             <span className="ui-mono">{selectedBus.plateNumber || selectedBus.id}</span>
+            {isDemoBus(selectedBus) && <DemoBusTag label="Demo bus" />}
             {isLive ? (
               <span className="ui-status">
                 <span className="ui-dot ui-dot--live" />

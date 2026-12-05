@@ -26,6 +26,11 @@ public class BusWebSocketHandler extends TextWebSocketHandler {
         sessions.remove(session);
     }
 
+    /** True when at least one client is connected to this instance. */
+    public boolean hasSessions() {
+        return !sessions.isEmpty();
+    }
+
     /**
      * Get the authenticated owner UID from the session attributes.
      */

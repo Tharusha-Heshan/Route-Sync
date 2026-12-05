@@ -5,6 +5,7 @@ import static com.bustracker.backend.service.transit.RouteGeometry.*;
 import com.bustracker.backend.service.transit.model.RouteNode;
 import com.bustracker.backend.service.transit.model.TransferEdge;
 
+import com.bustracker.backend.cluster.ClusterEvents;
 import com.bustracker.backend.entity.Bus;
 import com.bustracker.backend.entity.RouteWaypoint;
 import com.bustracker.backend.repository.BusRepository;
@@ -29,6 +30,7 @@ public class TransitGraphService {
 
     private final BusRepository busRepository;
     private final ExpresswayIndex expresswayIndex;
+    private final ClusterEvents clusterEvents;
 
     // Per-route "bus cannot stop here" flags (stored polyline order), keyed by the polyline list instance.
     private final Map<List<PolylineDecoder.LatLng>, boolean[]> noStopCache =
@@ -58,9 +60,11 @@ public class TransitGraphService {
             "#3b82f6", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4", "#f97316"
     };
 
-    public TransitGraphService(BusRepository busRepository, ExpresswayIndex expresswayIndex) {
+    public TransitGraphService(BusRepository busRepository, ExpresswayIndex expresswayIndex,
+                               ClusterEvents clusterEvents) {
         this.busRepository = busRepository;
         this.expresswayIndex = expresswayIndex;
+        this.clusterEvents = clusterEvents;
         this.objectMapper = new ObjectMapper();
         try {
             this.h3 = H3Core.newInstance();
@@ -84,7 +88,14 @@ public class TransitGraphService {
                 nodes.size(), getTotalEdgesCount());
     }
 
-    public synchronized void addOrUpdateBusRoute(Bus bus) {
+    /** Indexes a new or changed route here and tells the other backend instances to reload it. */
+    public void addOrUpdateBusRoute(Bus bus) {
+        addOrUpdateBusRouteLocally(bus);
+        if (bus != null) clusterEvents.routeChanged(ClusterEvents.RouteOp.UPSERT, bus.getId());
+    }
+
+    /** Indexes a route on this instance only (used for changes another instance already announced). */
+    public synchronized void addOrUpdateBusRouteLocally(Bus bus) {
         RouteNode node = indexBusRoute(bus);
         if (node == null) return;
 
@@ -160,19 +171,13 @@ public class TransitGraphService {
         return node;
     }
 
-    public synchronized void rebuildGraph() {
-        log.info("[TransitGraph] Rebuilding entire graph from database...");
-        nodes.clear();
-        hexToRouteIndex.clear();
-        adjacencyList.clear();
-        noStopCache.clear();
-        restrictedHexCache.clear();
-        verticesNearHexCache.clear();
-        vertexCellCache.clear();
-        initGraphFromDatabase();
+    /** Removes a route here and on the other backend instances. */
+    public void removeBus(String busId) {
+        removeBusLocally(busId);
+        clusterEvents.routeChanged(ClusterEvents.RouteOp.REMOVE, busId);
     }
 
-    public synchronized void removeBus(String busId) {
+    public synchronized void removeBusLocally(String busId) {
         if (busId == null) return;
         RouteNode removed = nodes.remove(busId);
         if (removed != null && removed.getPolylinePoints() != null) {
@@ -391,23 +396,6 @@ public class TransitGraphService {
         }
 
         return new ArrayList<>(cellSet);
-    }
-
-    public Map<String, Object> getGraphData() {
-        Map<String, Object> data = new HashMap<>();
-
-        List<RouteNode> nodeList = new ArrayList<>(nodes.values());
-        List<TransferEdge> allEdges = new ArrayList<>();
-        for (List<TransferEdge> edges : adjacencyList.values()) {
-            allEdges.addAll(edges);
-        }
-
-        data.put("nodes", nodeList);
-        data.put("edges", allEdges);
-        data.put("totalNodes", nodeList.size());
-        data.put("totalEdges", allEdges.size());
-
-        return data;
     }
 
     public int findClosestDownstreamVertex(List<PolylineDecoder.LatLng> poly, int startVertex, String travelDirection, double targetLat, double targetLng) {

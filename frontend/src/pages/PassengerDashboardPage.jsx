@@ -4,7 +4,6 @@ import AppTopbar from "@/components/layout/AppTopbar";
 import BusMap from "@/components/map/BusMap";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import useSheetDrag from "@/hooks/useSheetDrag";
-import { computeH3CellsForPath, computeMultiLevelH3Layers } from "@/lib/h3Transit";
 import { reverseGeocode } from "@/lib/reverseGeocode";
 import { compareByProgress } from "@/features/passenger/lib/busProgress";
 import { useBusSearch } from "@/features/passenger/hooks/useBusSearch";
@@ -15,8 +14,8 @@ import { useJourneyPlanner } from "@/features/passenger/hooks/useJourneyPlanner"
 import BusSearchTab from "@/features/passenger/components/BusSearchTab";
 import LiveTrackingCard from "@/features/passenger/components/LiveTrackingCard";
 import JourneyPlannerTab from "@/features/passenger/components/JourneyPlannerTab";
-import DevToolsDock from "@/features/passenger/components/DevToolsDock";
-import RoadSnappingInspector from "@/features/passenger/components/RoadSnappingInspector";
+import DemoBusesNotice from "@/features/passenger/components/DemoBusesNotice";
+import { isDemoBus } from "@/lib/demoBus";
 import "./PassengerDashboardPage.css";
 
 /**
@@ -46,19 +45,6 @@ export default function PassengerDashboardPage() {
   // never on its own (setting points, auto-selection and live bus switches leave the view alone).
   const [mapFitKey, setMapFitKey] = useState(0);
   const requestMapFit = () => setMapFitKey((k) => k + 1);
-
-  // Developer overlays
-  const [showH3Hexagons, setShowH3Hexagons] = useState(true);
-  const [devMode, setDevMode] = useState(false);
-
-  // Compute multi-level H3 hexagons (dist0, dist1, dist2) for the currently selected route
-  const h3Layers = useMemo(() => {
-    if (!selectedRoute?.path || selectedRoute.path.length === 0) {
-      return null;
-    }
-    const baseCells = computeH3CellsForPath(selectedRoute.path, 9);
-    return computeMultiLevelH3Layers(baseCells);
-  }, [selectedRoute?.path]);
 
   // Find a bus
   const {
@@ -107,6 +93,7 @@ export default function PassengerDashboardPage() {
 
   // Plan a journey
   const busesById = useMemo(() => new Map(buses.map((b) => [b.id, b])), [buses]);
+  const hasDemoBuses = useMemo(() => buses.some(isDemoBus), [buses]);
   const journey = useJourneyPlanner({ activeTab, busesById, setSelectedRoute, setPinPickerMode, requestMapFit });
   const { selectedJourneyPlan, selectedChosenPlan, selectedDirectRoute } = journey;
 
@@ -183,8 +170,6 @@ export default function PassengerDashboardPage() {
     setSelectedRoute(null);
   };
 
-  const showDevControls = Boolean(selectedRoute || selectedDirectRoute);
-
     return (
     <div className="passenger-shell">
       <AppTopbar connection={status} />
@@ -250,6 +235,7 @@ export default function PassengerDashboardPage() {
           </div>
 
           <div className="passenger-panel-scroll">
+            <DemoBusesNotice visible={hasDemoBuses} />
             {activeTab === "bus" &&
               (selectedBus ? (
                 <LiveTrackingCard
@@ -287,6 +273,7 @@ export default function PassengerDashboardPage() {
                   setShowBusDestinationSuggestions={busSearch.setShowBusDestinationSuggestions}
                   handleSelectBusOrigin={busSearch.handleSelectBusOrigin}
                   handleSelectBusDestination={busSearch.handleSelectBusDestination}
+                  refreshTripEnds={busSearch.refreshTripEnds}
                   handleClearBusSearch={handleClearBusSearch}
                   swapBusCities={busSearch.swapBusCities}
                   busSearchLoading={busSearch.busSearchLoading}
@@ -344,30 +331,14 @@ export default function PassengerDashboardPage() {
                 : listBuses.filter((b) => b.hasLiveLocation && b.progress?.status !== "passed")
             }
             selectedRoute={debugSelectedRoute}
-            h3Layers={h3Layers}
-            showH3Hexagons={showH3Hexagons}
             pickupLocation={activeTab === "bus" ? passengerLocation : journey.pickupLocation}
             dropoffLocation={activeTab === "bus" ? null : journey.dropoffLocation}
             pinPickerMode={pinPickerMode}
             onPickupPinned={activeTab === "bus" ? handleStopPinned : journey.handlePickupPinned}
             onDropoffPinned={journey.handleDropoffPinned}
             directJourney={selectedDirectRoute}
-            devMode={devMode}
             fitRequestKey={mapFitKey}
           />
-
-          {showDevControls && (
-            <DevToolsDock
-              selectedRoute={selectedRoute}
-              h3Layers={h3Layers}
-              showH3Hexagons={showH3Hexagons}
-              setShowH3Hexagons={setShowH3Hexagons}
-              devMode={devMode}
-              setDevMode={setDevMode}
-            />
-          )}
-
-          {devMode && selectedDirectRoute && <RoadSnappingInspector route={selectedDirectRoute} />}
         </main>
       </div>
     </div>

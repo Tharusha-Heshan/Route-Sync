@@ -193,7 +193,10 @@ public class JourneyPlannerService {
         // 5. Drop options whose extra buses only replace a walk ("stay on the bus and walk" is as good)
         results = withoutNeedlessTransfers(results);
 
-        // 6. Rank and Sort
+        // 6. When a direct bus exists, two-transfer options are not worth showing
+        results = withoutTwoTransfersWhenDirect(results);
+
+        // 7. Rank and Sort
         sortJourneyPlans(results, sortBy);
 
         return results;
@@ -230,6 +233,20 @@ public class JourneyPlannerService {
                 }
             }
             if (!needless) kept.add(plan);
+        }
+        return kept;
+    }
+
+    /**
+     * Drops options with two or more transfers when at least one direct (no-transfer) option exists.
+     * Without a direct option, one- and two-transfer options are all kept.
+     */
+    private static List<JourneyPlan> withoutTwoTransfersWhenDirect(List<JourneyPlan> plans) {
+        boolean hasDirect = plans.stream().anyMatch(p -> p.getTransfers() == 0);
+        if (!hasDirect) return plans;
+        List<JourneyPlan> kept = new ArrayList<>();
+        for (JourneyPlan plan : plans) {
+            if (plan.getTransfers() < 2) kept.add(plan);
         }
         return kept;
     }

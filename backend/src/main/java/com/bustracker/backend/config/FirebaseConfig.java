@@ -16,10 +16,15 @@ public class FirebaseConfig {
     @PostConstruct
     public void init() {
         try {
-            InputStream serviceAccount = getClass().getClassLoader().getResourceAsStream("serviceAccountKey.json");
-
-            if (serviceAccount == null) {
-                serviceAccount = new FileInputStream("serviceAccountKey.json");
+            String credentialsPath = System.getenv("FIREBASE_CREDENTIALS_PATH");
+            InputStream serviceAccount;
+            if (credentialsPath != null && !credentialsPath.isBlank()) {
+                serviceAccount = new FileInputStream(credentialsPath);   // deployment (Render secret file)
+            } else {
+                serviceAccount = getClass().getClassLoader().getResourceAsStream("serviceAccountKey.json");
+                if (serviceAccount == null) {
+                    serviceAccount = new FileInputStream("serviceAccountKey.json");   // local dev
+                }
             }
 
             FirebaseOptions options = FirebaseOptions.builder()

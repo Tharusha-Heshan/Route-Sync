@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/target
+**/.env
+**/.env.*
+**/serviceAccountKey.json
+**/application-local.properties
+frontend/ngrok.exe
+.git

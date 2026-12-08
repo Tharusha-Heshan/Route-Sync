@@ -9,6 +9,7 @@
 
 # Claude Code local settings (shared project settings in .claude/settings.json stay tracked)
 .claude/settings.local.json
+.claude/worktrees/
 
 # IDE
 .vscode/

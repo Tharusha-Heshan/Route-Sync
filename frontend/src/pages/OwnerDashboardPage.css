@@ -32,9 +32,22 @@
 .owner-body.is-authed .owner-side {
   width: 440px;
   flex-shrink: 0;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   background: var(--surface);
   border-right: 1px solid var(--hairline);
+}
+
+.owner-body.is-authed .owner-side-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* The drawer handle only exists on phones */
+.owner-sheet-head {
+  display: none;
 }
 
 .owner-map {
@@ -114,12 +127,6 @@
   color: var(--ink-2);
 }
 
-@media (max-width: 1100px) {
-  .owner-stops {
-    display: none;
-  }
-}
-
 @media (max-width: 900px) {
   .owner-body.is-authed {
     flex-direction: column;
@@ -140,5 +147,88 @@
 
   .owner-map-toolbar {
     flex-wrap: wrap;
+  }
+}
+
+/* Phones: the map fills the screen and the panel is a drawer over it, open by default */
+@media (max-width: 768px) {
+  .owner-body.is-authed {
+    overflow: hidden;
+  }
+
+  .owner-body.is-authed .owner-map {
+    position: absolute;
+    inset: 0;
+    height: auto;
+  }
+
+  .owner-body.is-authed .owner-side {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    width: auto;
+    max-height: 56%;
+    overflow: hidden;
+    border-right: 0;
+    border-bottom: 0;
+    border-top: 1px solid var(--hairline);
+    border-radius: var(--r-xl) var(--r-xl) 0 0;
+    box-shadow: var(--shadow-lg);
+    transition: transform var(--dur-enter) var(--ease);
+  }
+
+  .owner-body.is-authed .owner-side.is-collapsed {
+    transform: translateY(calc(100% - 32px));
+  }
+
+  .owner-sheet-head {
+    display: block;
+    position: relative;
+    flex-shrink: 0;
+    height: 24px;
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+  }
+
+  .owner-sheet-head:active {
+    cursor: grabbing;
+  }
+
+  .owner-sheet-grabber {
+    position: absolute;
+    top: 2px;
+    left: 50%;
+    width: 72px;
+    height: 20px;
+    margin-left: -36px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    border-radius: var(--r-md);
+    cursor: inherit;
+  }
+
+  .owner-sheet-grabber > span {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--hairline-strong);
+  }
+
+  .owner-body.is-authed .owner-side-scroll {
+    overscroll-behavior: contain;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* The toolbar sits at the top of the map, clear of the drawer */
+  .owner-map-toolbar {
+    top: 12px;
+    left: 12px;
+    right: 12px;
   }
 }

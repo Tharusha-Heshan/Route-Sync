@@ -55,8 +55,6 @@ export default function OwnerLiveGpsHud({
   const origin = registeredBus?.originCity || "—";
   const destination = registeredBus?.destinationCity || "—";
 
-  const middleCount = Array.isArray(registeredBus?.waypoints) ? registeredBus.waypoints.length : 0;
-  const stopCount = registeredBus?.originLocation && registeredBus?.destinationLocation ? middleCount + 2 : 0;
 
   const currentFrom = isReverse ? destination : origin;
   const currentTo = isReverse ? origin : destination;
@@ -177,11 +175,10 @@ export default function OwnerLiveGpsHud({
       <section className="owner-section">
         <div className="owner-section-head">
           <h3 className="ui-section-title">Route</h3>
-          {stopCount > 0 && <span className="ui-tag">{stopCount} stops</span>}
         </div>
         <p className="ui-section-hint">
           {origin} → {destination}
-          {middleCount > 0 ? ` via ${middleCount} stop${middleCount === 1 ? "" : "s"}` : ""}. Change the plate, route number or stops if they are wrong or your route changed.
+          . Change the plate, route number or road path if they are wrong or your route changed.
         </p>
         <button type="button" onClick={onEditRoute} className="ui-btn ui-btn--secondary ui-btn--block">
           <Pencil size={16} />

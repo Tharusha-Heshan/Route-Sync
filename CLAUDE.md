@@ -26,9 +26,17 @@ Frontend (run from `frontend/`):
 - PostgreSQL at `localhost:5432/bus_tracker_db` (`ddl-auto=update`, so schema evolves from entities).
 - Redis at `localhost:6379` (`REDIS_HOST`/`REDIS_PORT`/`REDIS_PASSWORD`). Start it with `docker compose up -d redis` from the repo root (`docker-compose.yml`). The backend needs it for live tracking.
 - Secrets are not in `application.properties`, which only holds `${DB_URL}`, `${DB_USERNAME}`, `${DB_PASSWORD}`, `${GOOGLE_MAPS_API_KEY}` and `${REDIS_*}` placeholders. Real values go in the gitignored `backend/src/main/resources/application-local.properties` (imported via `spring.config.import`; template: `application-local.properties.example`) or in environment variables.
-- `backend/serviceAccountKey.json` (Firebase Admin credentials; gitignored). Loaded from classpath first, then the working directory, so run the backend from `backend/`.
+- `backend/serviceAccountKey.json` (Firebase Admin credentials; gitignored). `FirebaseConfig` reads `FIREBASE_CREDENTIALS_JSON` (the JSON itself), then `FIREBASE_CREDENTIALS_PATH`, then the classpath, then the working directory, so run the backend from `backend/` locally.
 - `frontend/.env` / `.env.local`: `VITE_FIREBASE_*` and `VITE_GOOGLE_MAPS_API_KEY`.
 - Google API quota matters here; prefer reusing stored polylines/H3 cells over making new Routes/Places calls.
+
+## Deployment
+
+- One Docker image (root `Dockerfile`) holds everything: it builds the React app (`VITE_*` passed as build args), copies `dist` into the Spring Boot jar's `static/`, and runs the jar as user 1000 with the JVM capped for 512 MB. `config/SpaForwardController` serves `index.html` for `/owner`.
+- Hosted on Azure App Service: app `routesynclk` (https://routesynclk.azurewebsites.net), resource group `routesync-rg`, Linux plan `B1Plan` (Basic B1). It runs the Docker Hub image `tharushaheshan/routesync:latest`, with Supabase (PostgreSQL, session pooler) and Redis Cloud (free). Runtime settings are app settings (environment variables): `DB_*`, `DB_POOL_SIZE`, `REDIS_*`, `GOOGLE_MAPS_API_KEY`, `FIREBASE_CREDENTIALS_JSON`, plus `WEBSITES_PORT=8080`; Web sockets and Always On are enabled.
+- The app was created with `az webapp create` (no `--domain-name-scope`) to get the plain `routesynclk.azurewebsites.net` hostname; the Azure portal always adds a random "secure unique default hostname" suffix now. A new hostname must be added to Firebase Authentication's authorized domains and to the browser Maps key's allowed websites.
+- Redeploy: build the image with the `VITE_*` build args, push it to Docker Hub, then restart the app (`az webapp restart -g routesync-rg -n routesynclk`) or let the Docker Hub webhook (Azure continuous deployment) pull it.
+- `scripts/deploy-huggingface.sh` is from the earlier Hugging Face Space deployment and is no longer used. Never commit binaries (`frontend/ngrok.exe` is gitignored).
 
 ## Architecture
 

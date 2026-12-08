@@ -207,53 +207,31 @@ svg.lucide {
   color: var(--accent);
 }
 
-/* Main sections: one segmented control */
-.topbar-nav {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--paper);
-  border: 1px solid var(--hairline);
-}
-
-.topbar-nav-link {
+/* Quiet link to the other side of the app (owner console <-> passenger tracking) */
+.topbar-switch-link {
   height: 30px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 12px;
-  border-radius: 7px;
-  font-size: var(--text-md);
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: var(--text-sm);
   color: var(--ink-2);
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
-.topbar-nav-link > svg {
+.topbar-switch-link > svg {
   color: var(--ink-3);
-  transition: color var(--dur-fast) var(--ease);
 }
 
-.topbar-nav-link:hover {
+.topbar-switch-link:hover {
   color: var(--ink);
+  background: var(--paper);
 }
 
-.topbar-nav-link[aria-current="page"] {
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 500;
-  box-shadow: var(--shadow-sm), 0 0 0 1px var(--hairline);
-}
-
-.topbar-nav-link[aria-current="page"] > svg {
-  color: var(--accent-strong);
-}
-
-.topbar-nav-short {
+.topbar-switch-short {
   display: none;
 }
 
@@ -304,17 +282,12 @@ svg.lucide {
     padding: 0 10px;
   }
 
-  .topbar-nav-link {
-    padding: 0 10px;
-    gap: 6px;
-  }
-
-  .topbar-nav-label,
+  .topbar-switch-label,
   .topbar-connection-label {
     display: none;
   }
 
-  .topbar-nav-short {
+  .topbar-switch-short {
     display: inline;
   }
 
@@ -1425,7 +1398,7 @@ body {
     min-height: 44px;
   }
 
-  .topbar-nav-link {
+  .topbar-switch-link {
     height: 36px;
   }
 

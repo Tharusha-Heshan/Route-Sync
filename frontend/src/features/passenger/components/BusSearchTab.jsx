@@ -361,7 +361,7 @@ export default function BusSearchTab({
           ) : passedCount > 0 ? (
             <div className="ui-empty">
               <strong>Every bus on this route has passed your stop</strong>
-              <span>The next bus shows up here once it is on its way</span>
+              <span>They stay on the map in grey. The next bus shows up here once it is on its way</span>
             </div>
           ) : (
             <div className="ui-empty">

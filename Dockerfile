@@ -27,7 +27,9 @@ RUN mvn -q -DskipTests package
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=backend /app/backend/target/*.jar app.jar
-# Render free has 512 MB RAM: cap the JVM and use the lightest garbage collector
+# Small hosting plans have about 512 MB RAM: cap the JVM and use the lightest garbage collector
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Xss512k -XX:TieredStopAtLevel=1"
 EXPOSE 8080
+# Run as a normal user, not root
+USER 1000
 ENTRYPOINT ["java", "-jar", "app.jar"]

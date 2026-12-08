@@ -20,6 +20,7 @@ import { SOON_MINUTES } from "@/features/passenger/lib/busProgress";
 import { BLOCKING_STATUSES, clockAt, formatClock, formatWait, journeyRisk } from "@/features/passenger/lib/journeyTiming";
 import DemoBusTag from "@/components/bus/DemoBusTag";
 import { isDemoBus } from "@/lib/demoBus";
+import { legColorsByIndex } from "@/features/passenger/lib/journeyMapRoute";
 
 const RISK_ICONS = { good: CircleCheck, warning: TriangleAlert, danger: CircleX };
 
@@ -314,6 +315,8 @@ export default function JourneyPlannerTab({
               const isSelected = selectedJourneyPlan?.id === plan.id;
               const isExpanded = expandedPlanId === plan.id || isSelected;
               const busLegs = (plan.legs || []).filter((l) => l.legType !== "WALK");
+              const legColors = legColorsByIndex(plan);
+              const busLegColors = [...legColors.values()];
               const timing = plan.timing;
               const departAt = timing?.departAt;
               const risk = journeyRisk(plan);
@@ -339,7 +342,9 @@ export default function JourneyPlannerTab({
                           busLegs.map((leg, i) => (
                             <React.Fragment key={i}>
                               {i > 0 && <ChevronRight size={14} className="plan-plates-sep" />}
-                              <span className="ui-plate">{leg.routeNumber}</span>
+                              <span className="ui-plate" style={{ background: busLegColors[i], color: "#fff" }}>
+                                {leg.routeNumber}
+                              </span>
                             </React.Fragment>
                           ))
                         ) : (
@@ -407,7 +412,11 @@ export default function JourneyPlannerTab({
                           const t = timing?.legs?.[legIdx];
                           const hasTime = t && t.startMin != null && t.status !== "blocked";
                           return (
-                            <li key={legIdx} className={`plan-step ${isWalk ? "is-walk" : "is-bus"}`}>
+                            <li
+                              key={legIdx}
+                              className={`plan-step ${isWalk ? "is-walk" : "is-bus"}`}
+                              style={isWalk ? undefined : { "--leg-color": legColors.get(legIdx) }}
+                            >
                               <span className="plan-step-rail" aria-hidden="true" />
                               {isWalk ? (
                                 <div className="plan-step-body">
@@ -421,7 +430,12 @@ export default function JourneyPlannerTab({
                               ) : (
                                 <div className="plan-step-body">
                                   <span className="plan-step-title">
-                                    <span className="ui-plate ui-plate--sm">{leg.routeNumber}</span>
+                                    <span
+                                      className="ui-plate ui-plate--sm"
+                                      style={{ background: legColors.get(legIdx), color: "#fff" }}
+                                    >
+                                      {leg.routeNumber}
+                                    </span>
                                     Board at {leg.fromName}
                                     {leg.hasLiveBus && <span className="ui-dot ui-dot--live" title="Bus is live" />}
                                     {isDemoBus(leg) && <DemoBusTag />}

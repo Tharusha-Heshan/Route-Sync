@@ -10,6 +10,22 @@ function parsePolyline(polyline) {
   }
 }
 
+// One colour per bus in the trip, in riding order, so consecutive buses never share a colour
+// (route colours from the backend can repeat).
+const LEG_COLORS = ["#2563EB", "#16A34A", "#9333EA", "#DB2777"];
+
+/** Colour of each transit leg (map line, badge, timeline), keyed by the leg's index in plan.legs. */
+export function legColorsByIndex(plan) {
+  const colors = new Map();
+  let busIndex = 0;
+  (plan?.legs || []).forEach((leg, idx) => {
+    if (leg.legType === "WALK") return;
+    colors.set(idx, LEG_COLORS[busIndex % LEG_COLORS.length]);
+    busIndex += 1;
+  });
+  return colors;
+}
+
 /**
  * Faint outline of each bus's whole route in the chain, drawn under the ridden parts so the passenger
  * sees where each bus comes from and goes. Uses the stored polylines from the live feed (no Google calls);
@@ -17,9 +33,10 @@ function parsePolyline(polyline) {
  */
 export function buildRouteSilhouettes(plan, busesById) {
   if (!busesById) return [];
+  const colors = legColorsByIndex(plan);
   const seen = new Set();
   const out = [];
-  for (const leg of plan?.legs || []) {
+  for (const [idx, leg] of (plan?.legs || []).entries()) {
     if (leg.legType === "WALK" || seen.has(leg.routeNumber)) continue;
     let bus = busesById.get(leg.busId);
     if (!bus?.routePolyline) {
@@ -28,7 +45,7 @@ export function buildRouteSilhouettes(plan, busesById) {
     const path = parsePolyline(bus?.routePolyline);
     if (path.length < 2) continue;
     seen.add(leg.routeNumber);
-    out.push({ path, color: leg.color || "#FF9F1C", routeNumber: leg.routeNumber });
+    out.push({ path, color: colors.get(idx), routeNumber: leg.routeNumber });
   }
   return out;
 }
@@ -44,6 +61,7 @@ export function buildJourneyMapRoute(plan, busesById) {
     const segments = [];
     const stopMarkers = [];
     const allPoints = [];
+    const colors = legColorsByIndex(plan);
 
     (plan.legs || []).forEach((leg, idx) => {
       if (leg.legType === "TRANSIT") {
@@ -61,7 +79,7 @@ export function buildJourneyMapRoute(plan, busesById) {
           segments.push({
             type: "TRANSIT",
             path,
-            color: leg.color || "#FF9F1C",
+            color: colors.get(idx),
             routeNumber: leg.routeNumber,
           });
           allPoints.push(...path);

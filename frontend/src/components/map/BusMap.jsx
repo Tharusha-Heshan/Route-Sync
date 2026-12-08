@@ -892,10 +892,12 @@ export default function BusMap({
       }
 
       const isClosest = bus.id === closestBusId;
-      const routeColor =
-        selectedRoute && selectedRoute.id === bus.id
-          ? selectedRoute.color || C.accent
-          : C.accent;
+      // Grey once it has passed the passenger's stop: still shown, but clearly not the one to wait for
+      const routeColor = bus.passedStop
+        ? C.inkMuted
+        : selectedRoute && selectedRoute.id === bus.id
+        ? selectedRoute.color || C.accent
+        : C.accent;
 
       const iconObject = {
         url: createBusIconDataUrl({ bearing, color: routeColor, isClosest, routeNumber: bus.routeNumber }),
@@ -904,7 +906,7 @@ export default function BusMap({
       };
 
       const { route, towards } = describeBus(bus);
-      const title = `${route}${towards ? ` towards ${towards}` : ""} · ${bus.plateNumber || bus.id}${isDemoBus(bus) ? " · Demo bus (simulated)" : ""}`;
+      const title = `${route}${towards ? ` towards ${towards}` : ""} · ${bus.plateNumber || bus.id}${bus.passedStop ? " · Passed your stop" : ""}${isDemoBus(bus) ? " · Demo bus (simulated)" : ""}`;
 
       let marker = busMarkersRef.current.get(bus.id);
 
@@ -926,6 +928,7 @@ export default function BusMap({
               title: info.towards ? `${info.route} → ${info.towards}` : info.route,
               lines: [
                 `${Math.round(latest.speed || 0)} km/h`,
+                ...(latest.passedStop ? ["Already passed your stop"] : []),
                 ...(isDemoBus(latest) ? ["Demo bus: simulated, not a real registered bus"] : []),
               ],
               meta: latest.plateNumber || latest.id,

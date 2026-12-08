@@ -7,26 +7,10 @@ Finding buses sped up with H3 spatial indexing system? How much
 Remove mock buses
 Remove draw road path button and alwasy update when a path changes in owner setup
 
-When a bus speed is 0, does that count as  a bus that we dont take
-for consideration of finding a planning leg. IS there somekind
-of logic like that? Why I get 
-48
+In find a bus When a bus has passed my location (or pickup location), still show the relevant bus on the map
+Dont need the owner tab always on top cuz most users are passengers
+Bus still showing when tabs chaged
 
-No arrival time
+make readme better
 
-Can't make this trip
-Your bus isn't running or due to leave right
-now.
-
-225 min
-
-x
-
-Direct . 243 m walk . 73.6 km by bus
-
-Direct bus from Route 48 Boarding Stop to Route 48
-Drop-off Stop
-
-Show steps.
-And also when a bus is stopped,
-it doesnt show the speed and arrival time?
+I like it but set the boarding pin of the user to a bit closer to the bus in the screenshot. And also don't show the bus as a demo bus.

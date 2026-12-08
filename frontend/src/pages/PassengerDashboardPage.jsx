@@ -165,6 +165,22 @@ export default function PassengerDashboardPage() {
       .sort(compareByProgress);
   }, [displayBuses, selectedBus, openedBusProgress]);
 
+  // Buses on the map. Each tab shows only its own buses, so nothing from the other tab lingers.
+  // Find a bus keeps buses that have passed the passenger's stop on the map (greyed by BusMap).
+  const mapBuses = useMemo(() => {
+    if (activeTab === "journey") {
+      const plan = selectedChosenPlan || selectedJourneyPlan;
+      return plan ? buses.filter((b) => plan.legs?.some((l) => l.busId === b.id)) : [];
+    }
+    if (liveSelectedBus) {
+      return [{ ...liveSelectedBus, passedStop: openedBusProgress.status === "passed" }];
+    }
+    if (selectedBus) return [];
+    return listBuses
+      .filter((b) => b.hasLiveLocation)
+      .map((b) => (b.progress?.status === "passed" ? { ...b, passedStop: true } : b));
+  }, [activeTab, buses, selectedChosenPlan, selectedJourneyPlan, liveSelectedBus, openedBusProgress.status, selectedBus, listBuses]);
+
   const handleBackToBuses = () => {
     setSelectedBus(null);
     setSelectedRoute(null);
@@ -317,19 +333,7 @@ export default function PassengerDashboardPage() {
 
         <main className="passenger-map">
           <BusMap
-            buses={
-              liveSelectedBus
-                ? openedBusProgress.status === "passed"
-                  ? []
-                  : [liveSelectedBus]
-                : selectedBus
-                ? []
-                : activeTab === "journey" && selectedJourneyPlan
-                ? buses.filter((b) =>
-                    (selectedChosenPlan || selectedJourneyPlan).legs?.some((l) => l.busId === b.id)
-                  )
-                : listBuses.filter((b) => b.hasLiveLocation && b.progress?.status !== "passed")
-            }
+            buses={mapBuses}
             selectedRoute={debugSelectedRoute}
             pickupLocation={activeTab === "bus" ? passengerLocation : journey.pickupLocation}
             dropoffLocation={activeTab === "bus" ? null : journey.dropoffLocation}

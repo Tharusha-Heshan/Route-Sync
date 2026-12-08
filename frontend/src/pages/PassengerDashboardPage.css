@@ -513,7 +513,7 @@
   width: 4px;
   margin-left: -2px;
   border-radius: 2px;
-  background: var(--accent);
+  background: var(--leg-color, var(--accent));
 }
 
 .plan-step.is-walk .plan-step-rail::after {

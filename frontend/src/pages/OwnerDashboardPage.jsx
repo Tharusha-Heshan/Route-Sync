@@ -3,6 +3,7 @@ import OwnerDashboardPanel from "@/features/owner/components/OwnerDashboardPanel
 import BusMap from "@/components/map/BusMap";
 import { ChevronRight } from "lucide-react";
 import AppTopbar from "@/components/layout/AppTopbar";
+import useSheetDrag from "@/hooks/useSheetDrag";
 import { COLORS } from "@/lib/theme";
 import { decodePolyline } from "@/lib/routeDirections";
 import { auth } from "@/lib/firebase";
@@ -20,6 +21,8 @@ function toStopPayload(loc) {
   };
 }
 import "./OwnerDashboardPage.css";
+
+const PHONE_QUERY = "(max-width: 768px)";
 
 const PREVIEW_DEBOUNCE_MS = 900;
 const NO_STATS = { distance: null, duration: null, loading: false, note: null };
@@ -148,20 +151,36 @@ export default function OwnerDashboardPage() {
   const pinSinkRef = useRef(null);
   const mapAreaRef = useRef(null);
 
+  // Phones: the panel is a drawer over the map, open by default so the bus data and the map show together.
+  const [isSheetOpen, setIsSheetOpen] = useState(true);
+  const sheetRef = useRef(null);
+  const sheetDragHandlers = useSheetDrag({
+    sheetRef,
+    open: isSheetOpen,
+    setOpen: setIsSheetOpen,
+    peekPx: 32,
+    enabled: () => window.matchMedia(PHONE_QUERY).matches,
+  });
+
   const registerPinSink = useCallback((fn) => {
     pinSinkRef.current = fn;
   }, []);
 
   const handleRequestPin = useCallback((target) => {
     setPinTarget(target);
-    // On phones the map sits below the form, so bring it into view.
-    if (target && window.matchMedia("(max-width: 900px)").matches) {
+    if (!target) return;
+    if (window.matchMedia(PHONE_QUERY).matches) {
+      // The drawer covers part of the map: tuck it away while the owner picks a point.
+      setIsSheetOpen(false);
+    } else if (window.matchMedia("(max-width: 900px)").matches) {
+      // Small tablets stack the map below the form, so bring it into view.
       mapAreaRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }, []);
 
   const deliverPin = (target, coords) => {
     setPinTarget(null);
+    setIsSheetOpen(true);
     if (pinSinkRef.current) pinSinkRef.current(target, coords);
   };
 
@@ -232,40 +251,56 @@ export default function OwnerDashboardPage() {
       <AppTopbar title="Owner console" />
 
       <div className={`owner-body ${ownerLoggedIn ? "is-authed" : "is-guest"}`}>
-        <aside className="owner-side">
-          <OwnerDashboardPanel
-            key={refreshTrigger}
-            onAuthStatusChange={(loggedIn) => {
-              setOwnerLoggedIn(loggedIn);
-            }}
-            onRegistered={(info) => {
-              setOwnerLoggedIn(true);
-              handleOwnerRegistered(info);
-            }}
-            onDataDeleted={handleDataReset}
-            onPathChange={handlePathChange}
-            activePinTarget={pinTarget}
-            onRequestPin={handleRequestPin}
-            registerPinSink={registerPinSink}
-            onLocationChange={handleLocationChange}
-            onSignedOut={() => {
-              setOwnerLoggedIn(false);
-              setPinTarget(null);
-              setLiveBusPosition(null);
-              setPathData({
-                plateNumber: "",
-                routeNumber: "",
-                originCity: "",
-                destinationCity: "",
-                originLocation: null,
-                destinationLocation: null,
-                middleStops: [],
-                stops: [],
-              });
-              setPreviewRoute(null);
-              setRouteStats(NO_STATS);
-            }}
-          />
+        <aside className={`owner-side ${isSheetOpen ? "" : "is-collapsed"}`} ref={sheetRef}>
+          {ownerLoggedIn && (
+            // Phones only: the drawer handle; drag it down to close, up to open, or tap it.
+            <div className="owner-sheet-head" {...sheetDragHandlers}>
+              <button
+                type="button"
+                className="owner-sheet-grabber"
+                onClick={() => setIsSheetOpen((open) => !open)}
+                aria-label={isSheetOpen ? "Show more map" : "Show bus details"}
+                aria-expanded={isSheetOpen}
+              >
+                <span />
+              </button>
+            </div>
+          )}
+          <div className="owner-side-scroll">
+            <OwnerDashboardPanel
+              key={refreshTrigger}
+              onAuthStatusChange={(loggedIn) => {
+                setOwnerLoggedIn(loggedIn);
+              }}
+              onRegistered={(info) => {
+                setOwnerLoggedIn(true);
+                handleOwnerRegistered(info);
+              }}
+              onDataDeleted={handleDataReset}
+              onPathChange={handlePathChange}
+              activePinTarget={pinTarget}
+              onRequestPin={handleRequestPin}
+              registerPinSink={registerPinSink}
+              onLocationChange={handleLocationChange}
+              onSignedOut={() => {
+                setOwnerLoggedIn(false);
+                setPinTarget(null);
+                setLiveBusPosition(null);
+                setPathData({
+                  plateNumber: "",
+                  routeNumber: "",
+                  originCity: "",
+                  destinationCity: "",
+                  originLocation: null,
+                  destinationLocation: null,
+                  middleStops: [],
+                  stops: [],
+                });
+                setPreviewRoute(null);
+                setRouteStats(NO_STATS);
+              }}
+            />
+          </div>
         </aside>
 
         {ownerLoggedIn && (
@@ -295,12 +330,13 @@ export default function OwnerDashboardPage() {
               <div className="owner-map-toolbar-main">
                 <span className="ui-section-title">Route preview</span>
                 {stopCount > 0 ? (
-                  <ol className="owner-stops" aria-label="Stops in order">
-                    {pathData.stops.map((stop, idx) => (
-                      <li key={`${stop.placeId || stop.placeName || "stop"}-${idx}`}>
+                  // Only the trip ends: points in between just guide the road path, they are not stops.
+                  <ol className="owner-stops" aria-label="Start and end">
+                    {[pathData.stops[0], pathData.stops[stopCount - 1]].map((stop, idx) => (
+                      <li key={idx === 0 ? "start" : "end"}>
                         {idx > 0 && <ChevronRight size={14} aria-hidden="true" />}
-                        <span className={`owner-stop ${idx === 0 ? "is-start" : idx === stopCount - 1 ? "is-end" : ""}`}>
-                          {stop.cityName || stop.placeName || "Unnamed stop"}
+                        <span className={`owner-stop ${idx === 0 ? "is-start" : "is-end"}`}>
+                          {stop.cityName || stop.placeName || (idx === 0 ? "Start" : "End")}
                         </span>
                       </li>
                     ))}
